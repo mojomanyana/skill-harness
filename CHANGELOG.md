@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 - 2026-11-30
+
+- The pi-daddy record-v1 reader accepts `mcp:<server>/<tool>` capability ids, which pi-daddy 1.4.0 can write when `PI_DADDY_CHILD_MCP=1`. The vendored contract stays byte-exact to the pi-daddy 1.1.3 pin; the reader widens only `ledgerCapabilityIdentifier`, and only while the pinned pattern is the 1.1.3 one. Unknown namespaces and malformed `mcp:` ids are still refused. Upgrade skill-harness before enabling MCP tools for governed children.
+- Harness tools (`skill_author`, `skill_check_run`, `skill_improvement`) are registered inactive and activated for the session when skills come up: a prompt mentioning skills, `SKILL.md` or `specification.yaml`, `/skill:skill-harness` or `/skill-harness create|author`, a read of this package's `SKILL.md`, an edit of a `SKILL.md` or `specification.yaml`, or a shell command naming `skill-harness`. An unrelated first request now carries only the skill entry (2,958 to 112 o200k proxy tokens). Set `PI_HARNESS_EAGER_TOOLS=1` to restore session-start activation.
+- Tool choices are JSON Schema enums, so Pi refuses an out-of-range value with the allowed values listed. `skill_author` `controls[].trace` is one checked object: a malformed binding (wrong types, bad mode, missing identity, partial subject or unknown fields) is refused before calibration writes anything. Unknown trace fields were previously accepted and persisted.
+
+## 1.1.0 - 2026-11-28
+
+- Turn-1 Harness tools, focused and related results with expected-versus-observed detail, evaluation gaps, and a session-model fallback. Turn-1 activation is guarded in loader-only runtimes.
+
 ## 1.0.5 - 2026-11-26
 
 - Removed all legacy pre-envelope `pi-daddy` ledger formats (`v1`/`v2`/bare-`v3`) and Herdr schema/adapter references; `pi-daddy-record-v1` is now the sole `pi-daddy` ledger adapter, re-pinned to `pi-daddy@1.1.3` (#154).
