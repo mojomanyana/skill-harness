@@ -31,8 +31,39 @@ function validate(schema: unknown, value: unknown, label: string): void {
   if (issues.length) throw new Error(`${label}: ${redactText(issues[0].path || "(record)")} ${redactText(issues[0].message)} [pi-daddy ${PI_DADDY_RECORD_V1_COMMIT.slice(0, 12)}]`);
 }
 /**
+ * TEMPORARY reader-first superset: the one place this reader accepts more than its pin.
+ *
+ * pi-daddy is adding a capability namespace, `mcp:<server>/<tool>` (for example
+ * `mcp:docs/search`), that no released pi-daddy writes yet. A released reader must
+ * accept it before any ledger can hold one, because a single unreadable line rejects
+ * the whole source. The vendored contract cannot lead: it is byte-exact to an immutable
+ * producer commit and CI re-derives it from that commit, so the widening lives here.
+ *
+ * It is exactly one change to one pinned definition: `$defs.ledgerCapabilityIdentifier`
+ * gains the `mcp:` alternative. The namespace list stays closed, and the identifier
+ * tail (first character, character class, 256-character bound) is the pinned one.
+ * READER is the pattern pi-daddy will publish, so re-vendoring that release makes the
+ * pin equal to it.
+ *
+ * Remove this block, and validate bodies against the pinned schema again, when the pin
+ * moves to the pi-daddy release that publishes the `mcp:` namespace. Until then a pin
+ * whose pattern is anything other than PINNED is read exactly as pinned, with no
+ * widening: a superset is only defined relative to the contract it was written against.
+ */
+export const PI_DADDY_RECORD_V1_PINNED_CAPABILITY_PATTERN: string = "^(?:tool:|ext:|skill:|agent:|workspace:|context:)[A-Za-z0-9@*][A-Za-z0-9@*._/-]{0,255}$";
+export const PI_DADDY_RECORD_V1_READER_CAPABILITY_PATTERN: string = "^(?:tool:|ext:|skill:|agent:|workspace:|context:|mcp:)[A-Za-z0-9@*][A-Za-z0-9@*._/-]{0,255}$";
+/** The governance schema bodies are validated against: the pin, plus the `mcp:` namespace above. */
+export function piDaddyRecordV1ReaderGovernanceSchema(pinned: unknown = PI_DADDY_RECORD_V1_GOVERNANCE_SCHEMA): ObjectValue {
+  const schema = object(pinned), defs = object(schema?.$defs), identifier = object(defs?.ledgerCapabilityIdentifier);
+  if (!schema || !defs || !identifier || identifier.pattern !== PI_DADDY_RECORD_V1_PINNED_CAPABILITY_PATTERN) return pinned as ObjectValue;
+  return { ...schema, $defs: { ...defs, ledgerCapabilityIdentifier: { ...identifier, pattern: PI_DADDY_RECORD_V1_READER_CAPABILITY_PATTERN } } };
+}
+// Built on first use: a call at module scope would stop bundlers dropping this module from bundles that never read a ledger.
+let readerGovernanceSchema: ObjectValue | undefined;
+/**
  * Current native grants.jsonl ingestion. Envelope and body contracts are separate,
- * exact producer pins. An invalid line rejects the entire source, never a green
+ * exact producer pins; the body is read through the one documented superset above.
+ * An invalid line rejects the entire source, never a green
  * intact prefix. Digests detect inconsistency, not authenticity or billing truth.
  * One normalized observation per native body: no synthetic grants/approvals.
  */
@@ -55,7 +86,7 @@ export function normalizePiDaddyRecordLedgerV1(raw: string): TrajectoryEventV1[]
     if (sha(canonical(unsigned)) !== digest) throw new Error(`${where}: record digest mismatch`);
     if (ids.has(record.id as string)) throw new Error(`${where}: duplicate record identity`);
     ids.add(record.id as string);
-    validate(PI_DADDY_RECORD_V1_GOVERNANCE_SCHEMA, record.body, `${where} governance body`);
+    validate(readerGovernanceSchema ??= piDaddyRecordV1ReaderGovernanceSchema(), record.body, `${where} governance body`);
     const body = record.body as ObjectValue;
     const native = body.event as string;
     const expectedKind = native === "capability_decision" ? "capability" : native === "child_lifecycle" ? "lifecycle" : native === "workspace_lease" ? "lease" : "fact";

@@ -109,7 +109,7 @@ by version X needs version ≥ X to lint (see `PUBLISHING.md`).
 - **`SKILL.md`** — the Pi front door (install via `pi install npm:skill-harness`; use the Git URL only to test source); drives the loop conversationally.
 - **`docs/USAGE.md`** — the step-by-step human walkthrough (setup → list → lint → run → review → grade → add-test).
 - **`README.md`** — overview, spec format, results schema.
-- **`contracts/pi-daddy/ledger-record/v1/`** — the pinned current native envelope/body contract (`pi-daddy-record-v1`). See `docs/PI-DADDY-RECORD-COMPATIBILITY.md`; regenerate with `scripts/vendor-pi-daddy-record-v1-contract.mjs`, never edit its generated TypeScript module by hand.
+- **`contracts/pi-daddy/ledger-record/v1/`** — the pinned current native envelope/body contract (`pi-daddy-record-v1`). See `docs/PI-DADDY-RECORD-COMPATIBILITY.md`; regenerate with `scripts/vendor-pi-daddy-record-v1-contract.mjs`, never edit its generated TypeScript module by hand. The reader accepts the `mcp:` capability namespace ahead of the pi-daddy release that introduces it, as a temporary superset in `packages/adapters/src/pi-daddy-record-v1.ts`, not in the vendored files; that document says how to remove it at the next re-pin.
 - Working on the codebase itself: `npm test` (vitest), `npm run typecheck`; the monorepo is `packages/core` (engine), `packages/adapters` (Pi subject + judge adapter), `packages/cli` (commands + review server), `packages/pi-extension` (the pi extension; its `dist/index.js` is a committed esbuild bundle — regenerate with `npm run build:ext` and commit it whenever the bundled core/cli source changes; a `bundle.test.ts` guard fails if it goes stale).
 
 ## Session harvesting & current invariants
