@@ -4,7 +4,8 @@ import { basename, dirname, join } from "node:path";
 import { registerCommand, closeReview, type ExtensionAPI } from "./commands.js";
 import { registerTool } from "./tool.js";
 import { createHarnessDashboard } from "./dashboard.js";
-import { activateHarnessTools, registerAuthoring } from "./authoring.js";
+import { registerAuthoring } from "./authoring.js";
+import { registerHarnessActivation } from "./activation.js";
 import { registerImprovement } from "./improvement.js";
 
 export default function (pi: ExtensionAPI): void {
@@ -27,17 +28,8 @@ export default function (pi: ExtensionAPI): void {
   registerAuthoring(pi);
   registerImprovement(pi);
   registerTool(pi, dashboard);
-  // Expose eligible Skill Harness tools from Turn 1 in both Standard and Ambitious modes.
-  const ensureHarnessToolsActive = () => {
-    if (process.env.PI_HARNESS_DEFER_TOOLS === "1") return;
-    try {
-      activateHarnessTools(pi);
-    } catch {
-      // Extension runtime actions may not be initialized in loader-only test harnesses.
-    }
-  };
-  pi.on("session_start", ensureHarnessToolsActive);
-  (pi as unknown as { on(ev: string, fn: () => void): void }).on("before_agent_start", ensureHarnessToolsActive);
+  // Harness tools stay off the first request and are activated when skills become relevant.
+  registerHarnessActivation(pi, [join(packageRoot, "SKILL.md")]);
   pi.on("session_shutdown", async () => {
     removeVersionReporter?.();
     closeReview();

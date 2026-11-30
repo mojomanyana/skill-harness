@@ -1,6 +1,6 @@
 {
   "name": "@skill-harness/cli",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "skill-harness CLI — run, grade, review, and lint agent-skill scenarios on the pi harness",
   "type": "module",
   "license": "MIT",
@@ -44,7 +44,7 @@
     "prepack": "node ../../scripts/release-pack.mjs --guard"
   },
   "dependencies": {
-    "@skill-harness/core": "1.1.0",
-    "@skill-harness/adapters": "1.1.0"
+    "@skill-harness/core": "1.2.0",
+    "@skill-harness/adapters": "1.2.0"
   }
 }
