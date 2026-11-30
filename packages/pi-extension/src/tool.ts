@@ -1,4 +1,5 @@
 import { Type } from "typebox";
+import { stringEnum } from "./schema-enum.js";
 import { withProcessScope, type HarnessAdapter } from "@skill-harness/core";
 import type { ExtensionAPI } from "./commands.js";
 import type { HarnessDashboard } from "./dashboard.js";
@@ -34,7 +35,7 @@ export const skillCheckRunTool = {
     skill: Type.Optional(Type.String({ description: "skill dir/name; defaults to the current project" })),
     specs: Type.Optional(Type.String({ description: "Separate evaluation repository root; spec is <root>/<skill-name>/tests/specification.yaml" })),
     scenarios: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { description: "Run only these scenario IDs (focused or related-role coverage)" })),
-    coverageScope: Type.Optional(Type.Union([Type.Literal("focused"), Type.Literal("related"), Type.Literal("full")], {
+    coverageScope: Type.Optional(stringEnum(["focused", "related", "full"], {
       description: "Label coverage accurately: focused (directly relevant scenarios), related (shared change affecting several roles), or full",
     })),
     thinking: Type.Optional(Type.String({ description: "Explicit requested Pi effort: off, minimal, low, medium, high, xhigh or max; effective effort may be unavailable" })),

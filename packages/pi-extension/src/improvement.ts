@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { Type } from "typebox";
+import { stringEnum } from "./schema-enum.js";
 import { recordImprovementProposal, inspectImprovementProposal } from "@skill-harness/core";
 import type { CmdCtx, ExtensionAPI } from "./commands.js";
 
@@ -30,7 +31,7 @@ const reference = Type.Union([
     {
       kind: Type.Literal("producer"),
       registrationId: Type.String({ maxLength: 256 }),
-      part: Type.Union([Type.Literal("final"), Type.Literal("partial"), Type.Literal("manifest")]),
+      part: stringEnum(["final", "partial", "manifest"]),
     },
     { additionalProperties: false },
   ),
@@ -61,7 +62,7 @@ export function registerImprovement(pi: ExtensionAPI): void {
     ],
     parameters: Type.Object(
       {
-        action: Type.Union([Type.Literal("propose"), Type.Literal("inspect")]),
+        action: stringEnum(["propose", "inspect"]),
         name: Type.String(),
         root: Type.Optional(Type.String()),
         id: Type.Optional(Type.String()),
