@@ -1,11 +1,11 @@
 // packages/pi-extension/src/index.ts
 import { readFileSync as readFileSync30 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename10, dirname as dirname17, join as join38 } from "node:path";
+import { basename as basename11, dirname as dirname17, join as join38 } from "node:path";
 
 // packages/pi-extension/src/commands.ts
 import { existsSync as existsSync27 } from "node:fs";
-import { dirname as dirname16, join as join37, resolve as resolve25, relative as relative11 } from "node:path";
+import { dirname as dirname16, join as join37, resolve as resolve26, relative as relative11 } from "node:path";
 
 // packages/core/dist/spec.js
 import { readFileSync } from "node:fs";
@@ -5971,7 +5971,7 @@ function runProcess(command, args, options = {}) {
     return Promise.reject(new Error("Invalid process cleanup grace"));
   if (signal?.aborted)
     return Promise.reject(new ProcessControlError("aborted", "Process execution aborted before spawn"));
-  return new Promise((resolve27, reject) => {
+  return new Promise((resolve28, reject) => {
     const started = performance.now();
     const record = {
       schema: 1,
@@ -6059,7 +6059,7 @@ function runProcess(command, args, options = {}) {
       child.stdout?.destroy();
       child.stderr?.destroy();
       publish();
-      resolve27({ code: record.code, observation: record, error: failure });
+      resolve28({ code: record.code, observation: record, error: failure });
     };
     const stop = (reason, error) => {
       if (done)
@@ -7788,11 +7788,11 @@ function quotedHeading(reply, anchor) {
 }
 function canonicalPath(path, cwd) {
   const expanded = /^~[/\\]/.test(path) ? join15(homedir2(), path.slice(2)) : path;
-  const absolute = resolve10(cwd, expanded);
+  const absolute2 = resolve10(cwd, expanded);
   try {
-    return realpathSync4(absolute);
+    return realpathSync4(absolute2);
   } catch {
-    return absolute;
+    return absolute2;
   }
 }
 function observedSkillRead(traces, skillPath, cwd) {
@@ -9719,11 +9719,11 @@ function readRecordText(path) {
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 function readRecord(root, name, path, prefix) {
-  const absolute = resolve16(root, path);
-  if (dirname7(absolute) !== recordDir(root, name))
+  const absolute2 = resolve16(root, path);
+  if (dirname7(absolute2) !== recordDir(root, name))
     throw new Error("Select this project's retained contract record");
-  const text2 = readRecordText(absolute), sha2562 = hash3(text2);
-  if (basename5(absolute) !== `${prefix}-${sha2562}.json`)
+  const text2 = readRecordText(absolute2), sha2562 = hash3(text2);
+  if (basename5(absolute2) !== `${prefix}-${sha2562}.json`)
     throw new Error("Contract review record identity changed");
   return { record: JSON.parse(text2), sha256: sha2562 };
 }
@@ -10896,10 +10896,10 @@ function gradeScriptPath(assetsDir) {
   return join34(dirname13(templatePath(assetsDir)), "report.grade.js");
 }
 function readBody(req) {
-  return new Promise((resolve27) => {
+  return new Promise((resolve28) => {
     let b = "";
     req.on("data", (c) => b += c);
-    req.on("end", () => resolve27(b));
+    req.on("end", () => resolve28(b));
   });
 }
 function findTranscript(runDir, id) {
@@ -11115,7 +11115,7 @@ async function serveReview(opts) {
       res.end(`server error: ${e instanceof Error ? e.message : e}`);
     }
   });
-  await new Promise((resolve27) => server.listen(opts.port ?? 0, "127.0.0.1", resolve27));
+  await new Promise((resolve28) => server.listen(opts.port ?? 0, "127.0.0.1", resolve28));
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : opts.port;
   const link = `http://127.0.0.1:${port}/`;
@@ -11742,8 +11742,86 @@ function authoringReference(pattern) {
 }
 
 // packages/pi-extension/src/authoring.ts
-import { dirname as dirname15, join as join36, resolve as resolve24 } from "node:path";
+import { dirname as dirname15, join as join36, resolve as resolve25 } from "node:path";
 import { Type as Type2 } from "typebox";
+
+// packages/pi-extension/src/activation.ts
+import { realpathSync as realpathSync9 } from "node:fs";
+import { homedir as homedir5 } from "node:os";
+import { basename as basename10, isAbsolute as isAbsolute14, resolve as resolve24 } from "node:path";
+var HARNESS_TOOL_NAMES = ["skill_author", "skill_improvement", "skill_check_run"];
+var PROMPT_TRIGGER = /\b(?:skill_author|skill_check_run|skill_improvement|skill-harness|skills?|SKILL\.md|specification\.yaml)\b/i;
+var SKILL_BLOCK = /^<skill name="([^"]+)" location="[^"]*">\n[\s\S]*?\n<\/skill>(?:\n\n([\s\S]+))?$/;
+var SKILL_FILES = /* @__PURE__ */ new Set(["SKILL.md", "specification.yaml"]);
+function promptWantsHarness(prompt) {
+  if (typeof prompt !== "string") return false;
+  const block = SKILL_BLOCK.exec(prompt);
+  if (block) return block[1] === "skill-harness" || PROMPT_TRIGGER.test(block[2] ?? "");
+  return PROMPT_TRIGGER.test(prompt);
+}
+function absolute(path, cwd) {
+  const expanded = path === "~" ? homedir5() : path.startsWith("~/") ? resolve24(homedir5(), path.slice(2)) : path;
+  const full = isAbsolute14(expanded) ? expanded : resolve24(cwd, expanded);
+  try {
+    return realpathSync9(full);
+  } catch {
+    return full;
+  }
+}
+function toolResultWantsHarness(event, cwd, harnessSkillFiles) {
+  if (!event || event.isError) return false;
+  const input = event.input ?? {};
+  const path = typeof input.path === "string" ? input.path : typeof input.file_path === "string" ? input.file_path : void 0;
+  const own = new Set(harnessSkillFiles.map((file) => absolute(file, cwd)));
+  switch (event.toolName) {
+    case "read":
+      return path !== void 0 && own.has(absolute(path, cwd));
+    case "edit":
+    case "write":
+      return path !== void 0 && SKILL_FILES.has(basename10(path));
+    case "bash": {
+      const command = typeof input.command === "string" ? input.command : "";
+      return /\bskill-harness\b/.test(command) || harnessSkillFiles.some((file) => command.includes(file));
+    }
+    default:
+      return false;
+  }
+}
+function activateHarnessTools(pi) {
+  const surface = pi;
+  if (!surface.getActiveTools || !surface.setActiveTools) return false;
+  const active = new Set(surface.getActiveTools());
+  const registered = surface.getAllTools ? new Set(surface.getAllTools().map((tool) => tool.name)) : void 0;
+  let changed = false;
+  for (const name of HARNESS_TOOL_NAMES) {
+    if (!active.has(name) && (!registered || registered.has(name))) {
+      active.add(name);
+      changed = true;
+    }
+  }
+  if (changed) surface.setActiveTools([...active]);
+  return changed;
+}
+function registerHarnessActivation(pi, harnessSkillFiles) {
+  const activate = () => {
+    try {
+      activateHarnessTools(pi);
+    } catch {
+    }
+  };
+  const eager = () => process.env.PI_HARNESS_EAGER_TOOLS === "1";
+  pi.on("session_start", () => {
+    if (eager()) activate();
+  });
+  pi.on("before_agent_start", (event) => {
+    if (eager() || promptWantsHarness(event?.prompt)) activate();
+  });
+  pi.on("tool_result", (event, ctx) => {
+    if (toolResultWantsHarness(event, ctx?.cwd ?? process.cwd(), harnessSkillFiles)) activate();
+  });
+}
+
+// packages/pi-extension/src/authoring.ts
 var authoringGuide = `Use skill_author to develop the requested skill with this Pi session's current model.
 Start from the user's idea; an existing skill, examples, fixtures or YAML are not prerequisites. Import an existing skill only when selected by the user. Choose a short stable name and record already-known answers rather than asking for them again. Ask only the first necessary unanswered question, using action question when the user interface is available, and wait for its answer. The persisted state is authoritative on resume.
 
@@ -11778,19 +11856,6 @@ Treat a manual validation as one meaningful case, not every form, click or contr
 When an explicitly selected Bookie lesson is relevant to an existing role, skill_improvement can record its exact authorized evidence reference, applicability, exclusions and reconsideration condition. It creates only a proposal: continue normal authoring, calibration, comparison and explicit adoption. No background memory scan, automatic rule installation or training follows. If Bookie is absent, ordinary authoring from the user's supplied idea still works. Recheck exact source and target applicability before reusing a proposal.
 
 When pi-daddy delegation is available and appropriate, use its native governed delegate tool and selected definitions, grants, candidate identity and settlement results. Availability is not permission. Do not implement an alternative launcher or bypass a refusal with a shell child. Creation itself can remain in this Pi session. Principal workflows are optional, not a dependency.`;
-function activateHarnessTools(pi) {
-  const surface = pi;
-  if (!surface.getActiveTools || !surface.setActiveTools) return;
-  const active = new Set(surface.getActiveTools());
-  let changed = false;
-  for (const name of ["skill_author", "skill_improvement", "skill_check_run"]) {
-    if (!active.has(name)) {
-      active.add(name);
-      changed = true;
-    }
-  }
-  if (changed) surface.setActiveTools([...active]);
-}
 async function handleAuthoringCommand(pi, args, ctx) {
   if (!pi.sendUserMessage || !ctx.model) throw new Error("Skill authoring requires a Pi session with a selected model. Select a model in Pi, then retry /skill-harness create <idea>.");
   const match = /^(create|author)(?:\s+([\s\S]*))?$/.exec(args.trim());
@@ -11817,9 +11882,9 @@ var Answers = Type2.Object({
   agentCapabilities: Type2.Optional(Type2.Array(Type2.String({ description: "Additional explicitly agreed context:, agent:, skill:, workspace: or ext: capability IDs for the wrapper; default none" })))
 });
 function calibrationPath(root, name, path) {
-  if (path) return resolve24(root, path);
+  if (path) return resolve25(root, path);
   const state = readAuthoring(root, name);
-  const skill = state.answers.placement === "separate-repo" ? join36(resolve24(root, state.answers.evalRoot), name) : state.skillDir;
+  const skill = state.answers.placement === "separate-repo" ? join36(resolve25(root, state.answers.evalRoot), name) : state.skillDir;
   return join36(skill, "tests", "calibration.json");
 }
 function labelSummary(selected, summary, obligations) {
@@ -11851,7 +11916,7 @@ async function reviewControls(root, params, ctx) {
     providerCalls: 0,
     next: "The authoring agent must prepare task-contract obligations and contract-review mappings before label review. Reuse the saved brief and choices; do not ask the operator to fill technical forms."
   };
-  const reviewPath = resolve24(root, params.reviewPath);
+  const reviewPath = resolve25(root, params.reviewPath);
   const selection = { root, name: params.name, manifestPath, reviewPath };
   const inspection = inspectAuthoringContractReview(selection);
   if (inspection.status !== "current" || inspection.issues.length || !inspection.record || !inspection.task) return {
@@ -11868,7 +11933,7 @@ async function reviewControls(root, params, ctx) {
       ...selection,
       expectedReviewSha256: inspection.reviewSha256,
       acceptedBy: `operator in Pi session ${ctx.sessionManager?.getSessionId() ?? "unavailable"}`,
-      reviewedManifest: params.reviewedManifest ? resolve24(root, params.reviewedManifest) : void 0
+      reviewedManifest: params.reviewedManifest ? resolve25(root, params.reviewedManifest) : void 0
     }),
     accepted: true,
     providerCalls: 0
@@ -12033,7 +12098,7 @@ var skillAuthorTool = {
     }
     if (!params.name?.trim()) throw new Error("This authoring action requires a saved project name; reference needs no name or project.");
     if (!ctx.model) throw new Error("Skill authoring requires a selected Pi model; use /model before starting.");
-    const root = resolve24(ctx.cwd, params.root ?? ".");
+    const root = resolve25(ctx.cwd, params.root ?? ".");
     let result;
     switch (params.action) {
       case "start":
@@ -12079,7 +12144,7 @@ var skillAuthorTool = {
         const selection = {
           root,
           name: params.name,
-          specPath: resolve24(root, params.specPath ?? join36(dirname15(calibrationPath(root, params.name, params.manifest)), "specification.yaml")),
+          specPath: resolve25(root, params.specPath ?? join36(dirname15(calibrationPath(root, params.name, params.manifest)), "specification.yaml")),
           methodFiles: params.methodFiles,
           sourceFiles: params.sourceFiles
         };
@@ -12097,7 +12162,7 @@ var skillAuthorTool = {
       case "contract-review": {
         const manifestPath = calibrationPath(root, params.name, params.manifest);
         if (params.reviewPath && !params.criteria) {
-          result = inspectAuthoringContractReview({ root, name: params.name, manifestPath, reviewPath: resolve24(root, params.reviewPath) });
+          result = inspectAuthoringContractReview({ root, name: params.name, manifestPath, reviewPath: resolve25(root, params.reviewPath) });
         } else {
           if (!params.taskPath || !params.criteria || !params.alternatives || !params.reviewSummary?.trim()) {
             throw new Error("contract-review needs taskPath, criteria, alternatives and reviewSummary prepared by the authoring agent");
@@ -12105,7 +12170,7 @@ var skillAuthorTool = {
           result = completeAuthoringContractReview({
             root,
             name: params.name,
-            taskPath: resolve24(root, params.taskPath),
+            taskPath: resolve25(root, params.taskPath),
             manifestPath,
             criteria: params.criteria,
             alternatives: params.alternatives,
@@ -12226,7 +12291,7 @@ ${card.failedTranscripts.join("\n")}`);
     return;
   }
   if (sub === "judge") {
-    const runDir = resolve25(ctx.cwd, positional[0] ?? ".");
+    const runDir = resolve26(ctx.cwd, positional[0] ?? ".");
     const testsDir = dirname16(dirname16(dirname16(runDir)));
     const spec = loadSpec(join37(testsDir, "specification.yaml"));
     const prev = existsSync27(join37(runDir, "results.yaml")) ? readResults(runDir) : null;
@@ -12306,7 +12371,8 @@ var skillCheckRunTool = {
   name: "skill_check_run",
   label: "Run skill-harness",
   exposure: "direct",
-  defaultActive: true,
+  // Inactive until skills become relevant (activation.ts); an explicit --tools allowlist still declares it.
+  defaultActive: false,
   description: "Run a skill's scenarios and return the scorecard (exact scenarios run, repetitions, coverage label, per-scenario verdicts, expected vs observed on failures, and failed transcripts). Use after editing a skill to validate directly relevant scenarios in Standard mode, or also related scenarios in Ambitious mode.",
   promptGuidelines: [
     "Use skill_check_run after editing a skill to validate affected scenarios. A failed scenario keeps the task open until fixed and rerun, or until an intentional behavior change explains why the evaluation needs updating."
@@ -12459,8 +12525,8 @@ function bindTaskHistory(bus, owner, ctx) {
     let timer;
     try {
       const write = publisher({ version: 1, owner, kind, operationId, state, label, ...evidence ? { evidence } : {} });
-      if (write) await Promise.race([write, new Promise((resolve27) => {
-        timer = setTimeout(resolve27, 250);
+      if (write) await Promise.race([write, new Promise((resolve28) => {
+        timer = setTimeout(resolve28, 250);
       })]);
     } catch {
     } finally {
@@ -12611,8 +12677,8 @@ function createHarnessDashboard(pi, version) {
 
 // packages/pi-extension/src/improvement.ts
 import { createHash as createHash21, randomUUID as randomUUID4 } from "node:crypto";
-import { realpathSync as realpathSync9 } from "node:fs";
-import { resolve as resolve26 } from "node:path";
+import { realpathSync as realpathSync10 } from "node:fs";
+import { resolve as resolve27 } from "node:path";
 import { Type as Type4 } from "typebox";
 var sha3 = (text2) => createHash21("sha256").update(text2).digest("hex");
 var reference = Type4.Union([
@@ -12671,17 +12737,17 @@ function registerImprovement(pi) {
     ),
     async execute(_id, args, signal, _update, ctx) {
       if (!ctx.model) throw Error("Skill improvement requires a selected Pi model");
-      const root = resolve26(ctx.cwd, args.root ?? ".");
+      const root = resolve27(ctx.cwd, args.root ?? ".");
       if (args.action === "inspect") {
         const details2 = inspectImprovementProposal(root, args.name, args.id ?? "");
         return { content: [{ type: "text", text: JSON.stringify(details2) }], details: details2 };
       }
       if (args.action !== "propose" || !args.reference || !args.change || !args.appliesWhen || !args.doesNotApplyWhen || !args.reconsiderWhen)
         throw Error("Name selected evidence and all proposal conditions");
-      const ownerEpoch = epoch, sessionId = ctx.sessionManager?.getSessionId(), cwd = realpathSync9(ctx.cwd), model = JSON.stringify(ctx.model);
+      const ownerEpoch = epoch, sessionId = ctx.sessionManager?.getSessionId(), cwd = realpathSync10(ctx.cwd), model = JSON.stringify(ctx.model);
       if (!sessionId || !pi.events?.emit)
         throw Error("Current owner and optional Bookie resolver are required");
-      const current = () => !signal?.aborted && epoch === ownerEpoch && ctx.sessionManager?.getSessionId() === sessionId && realpathSync9(ctx.cwd) === cwd && JSON.stringify(ctx.model) === model;
+      const current = () => !signal?.aborted && epoch === ownerEpoch && ctx.sessionManager?.getSessionId() === sessionId && realpathSync10(ctx.cwd) === cwd && JSON.stringify(ctx.model) === model;
       const requestId = randomUUID4();
       const receipt = await new Promise((done) => {
         let settled = false;
@@ -12738,8 +12804,8 @@ function registerImprovement(pi) {
 // packages/pi-extension/src/index.ts
 function index_default(pi) {
   const moduleDir = dirname17(fileURLToPath2(import.meta.url));
-  const assetsDir = basename10(dirname17(moduleDir)) === "skill-harness" ? join38(moduleDir, "..", "assets") : join38(moduleDir, "..", "..", "..", "assets");
-  const packageRoot = basename10(dirname17(moduleDir)) === "skill-harness" ? join38(moduleDir, "..") : join38(moduleDir, "..", "..", "..");
+  const assetsDir = basename11(dirname17(moduleDir)) === "skill-harness" ? join38(moduleDir, "..", "assets") : join38(moduleDir, "..", "..", "..", "assets");
+  const packageRoot = basename11(dirname17(moduleDir)) === "skill-harness" ? join38(moduleDir, "..") : join38(moduleDir, "..", "..", "..");
   let loadedVersion;
   try {
     const manifest = JSON.parse(readFileSync30(join38(packageRoot, "package.json"), "utf8"));
@@ -12755,15 +12821,7 @@ function index_default(pi) {
   registerAuthoring(pi);
   registerImprovement(pi);
   registerTool(pi, dashboard);
-  const ensureHarnessToolsActive = () => {
-    if (process.env.PI_HARNESS_DEFER_TOOLS === "1") return;
-    try {
-      activateHarnessTools(pi);
-    } catch {
-    }
-  };
-  pi.on("session_start", ensureHarnessToolsActive);
-  pi.on("before_agent_start", ensureHarnessToolsActive);
+  registerHarnessActivation(pi, [join38(packageRoot, "SKILL.md")]);
   pi.on("session_shutdown", async () => {
     removeVersionReporter?.();
     closeReview();

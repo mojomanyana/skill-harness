@@ -11,6 +11,7 @@ import {
   type AuthoringContractObligation, type AuthoringCriterionJustification, type AuthoringMinimalAlternative,
 } from "@skill-harness/core";
 import type { CmdCtx, ExtensionAPI } from "./commands.js";
+import { activateHarnessTools } from "./activation.js";
 
 /** The current Pi session does the reasoning; this tool only records and validates work. */
 const authoringGuide = `Use skill_author to develop the requested skill with this Pi session's current model.
@@ -47,17 +48,6 @@ Treat a manual validation as one meaningful case, not every form, click or contr
 When an explicitly selected Bookie lesson is relevant to an existing role, skill_improvement can record its exact authorized evidence reference, applicability, exclusions and reconsideration condition. It creates only a proposal: continue normal authoring, calibration, comparison and explicit adoption. No background memory scan, automatic rule installation or training follows. If Bookie is absent, ordinary authoring from the user's supplied idea still works. Recheck exact source and target applicability before reusing a proposal.
 
 When pi-daddy delegation is available and appropriate, use its native governed delegate tool and selected definitions, grants, candidate identity and settlement results. Availability is not permission. Do not implement an alternative launcher or bypass a refusal with a shell child. Creation itself can remain in this Pi session. Principal workflows are optional, not a dependency.`;
-
-export function activateHarnessTools(pi: ExtensionAPI): void {
-  const surface = pi as ExtensionAPI & { setActiveTools?: (names: string[]) => void };
-  if (!surface.getActiveTools || !surface.setActiveTools) return;
-  const active = new Set(surface.getActiveTools());
-  let changed = false;
-  for (const name of ["skill_author", "skill_improvement", "skill_check_run"]) {
-    if (!active.has(name)) { active.add(name); changed = true; }
-  }
-  if (changed) surface.setActiveTools([...active]);
-}
 
 export async function handleAuthoringCommand(pi: ExtensionAPI, args: string, ctx: CmdCtx): Promise<void> {
   if (!pi.sendUserMessage || !ctx.model) throw new Error("Skill authoring requires a Pi session with a selected model. Select a model in Pi, then retry /skill-harness create <idea>.");

@@ -9,6 +9,7 @@
 - **Session harvesting & judge defaults**:
   - `skill-harness harvest <session.jsonl> --out <dir> [--id <id>] [--prompt <text>] [--unique] [--json]` turns real Pi sessions into secret-redacted, `parseSpec`-validated regression scenarios.
   - `defaultJudge()` resolves `models.fast` and `modelFallbacks.fast` from `~/.pi/agent/ecosystem.json` when `--judge` and env overrides are omitted.
+- **Contextual tool activation**: the three Harness tools are inactive on the first request and activated by `packages/pi-extension/src/activation.ts` (skill prompts, `/skill:skill-harness`, reading this package's `SKILL.md`, editing a `SKILL.md`/`specification.yaml`, `skill-harness` in a shell command). This replaced Turn-1 activation; `PI_HARNESS_EAGER_TOOLS=1` restores it. `test/activation.test.ts` fails if a tool becomes active on an unrelated first turn.
 - **Authoring entry points**: `/skill-harness create <idea>`, `author`, and `skill_author` retain briefs, preview/apply exact drafts, prepare controls, and collect explicit label review.
 
 ## What the product retains

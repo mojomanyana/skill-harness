@@ -25,6 +25,8 @@ export interface ExtensionAPI {
   registerTool(tool: unknown): void;
   on(event: "session_shutdown" | "session_start" | "session_switch" | "session_tree" | "session_fork" | "model_select", handler: (event?: unknown, ctx?: CmdCtx) => Promise<void> | void): void;
   on(event: "input", handler: (event: { source: string; text: string; images?: unknown[] }, ctx: CmdCtx) => void): void;
+  on(event: "before_agent_start", handler: (event?: { prompt?: unknown }, ctx?: CmdCtx) => void): void;
+  on(event: "tool_result", handler: (event?: { toolName?: string; input?: Record<string, unknown>; isError?: boolean }, ctx?: CmdCtx) => void): void;
   on(event: "context", handler: (event: { messages: unknown[] }, ctx: CmdCtx) => Promise<{ messages: unknown[] } | void>): void;
   appendEntry?(type:string,data:unknown):void;
   sendUserMessage?(content: string, options?: { deliverAs?: "steer" | "followUp"; expandPromptTemplates?: boolean }): void;

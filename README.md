@@ -126,6 +126,18 @@ pi resolves the skills root, runs discovery, confirms the model(s) + judge with
 you, shells out to the CLI, prints the scorecard, and opens the review UI. You
 flip verdicts and edit the `SKILL.md` under test; pi measures it.
 
+**Tools appear when skills come up.** `skill_author`, `skill_check_run` and
+`skill_improvement` start inactive, so a session that never touches skills carries
+none of their schemas or guidance (about 2,900 proxy tokens per model call). They are
+activated for the rest of the session, in the same run, when a prompt mentions
+skills, a Harness tool, `SKILL.md` or `specification.yaml`; when `/skill:skill-harness`
+or `/skill-harness create|author` runs; when the model reads this package's
+`SKILL.md` (its on-demand load, so "I need a social media manager role" works
+too); when any `SKILL.md` or `specification.yaml` is edited or written; or when a
+shell command names `skill-harness`. Set `PI_HARNESS_EAGER_TOOLS=1` to activate
+them at every session start instead. An explicit `--tools` allowlist that names
+`skill_check_run` still declares it.
+
 > **Note:** `skill-harness` is a *dev tool*, not a shipped skill — don't add it to a
 > skills repo's `pi.skills` manifest. It is the thing you invoke, not a thing under test.
 

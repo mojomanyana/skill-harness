@@ -23,7 +23,8 @@ export const skillCheckRunTool = {
   name: "skill_check_run",
   label: "Run skill-harness",
   exposure: "direct" as const,
-  defaultActive: true,
+  // Inactive until skills become relevant (activation.ts); an explicit --tools allowlist still declares it.
+  defaultActive: false,
   description:
     "Run a skill's scenarios and return the scorecard (exact scenarios run, repetitions, coverage label, per-scenario verdicts, expected vs observed on failures, and failed transcripts). Use after editing a skill to validate directly relevant scenarios in Standard mode, or also related scenarios in Ambitious mode.",
   promptGuidelines: [
