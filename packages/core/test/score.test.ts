@@ -96,6 +96,34 @@ describe("score", () => {
   });
 });
 
+describe("offline ecosystem evidence", () => {
+  const critical = ["portable", "bridge", "checkpoint", "quality"];
+  const input = { shipBar: { total: 4, min_pass: 4, no_critical_fail: true }, critical };
+  const checks = critical.map((id) => ({ id, verdict: "PASS" as const }));
+
+  test("all four checks pass, but an unmeasured check blocks without a behavioral failure", () => {
+    expect(score(checks, input)).toMatchObject({ ship: true, passed: 4, total: 4 });
+    for (const id of critical) {
+      const rows = checks.map((row) => row.id === id ? { id, verdict: "NOT-MEASURED" as const } : row);
+      expect(score(rows, input)).toMatchObject({
+        ship: false, passed: 3, total: 3, notMeasuredCount: 1, criticalFails: 0, bSeriesFails: 0,
+      });
+    }
+  });
+
+  test("an extra pass cannot mask missing or ambiguous bridge evidence", () => {
+    const other = [...checks.filter((row) => row.id !== "bridge"), { id: "extra", verdict: "PASS" as const }];
+    for (const verdict of ["NOT-MEASURED", "ERROR", "JUDGE-AMBIGUOUS"] as const) {
+      const result = score([...other, { id: "bridge", verdict }], input);
+      expect(result).toMatchObject({
+        ship: false, passed: 4, total: 4, pct: 100, criticalFails: 0, bSeriesFails: 0,
+        errorCount: verdict === "NOT-MEASURED" ? 0 : 1,
+        notMeasuredCount: verdict === "NOT-MEASURED" ? 1 : 0,
+      });
+    }
+  });
+});
+
 describe("suspect scoring", () => {
   const bar = { total: 2, min_pass: 2, no_critical_fail: true };
 
