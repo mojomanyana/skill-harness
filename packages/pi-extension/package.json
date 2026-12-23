@@ -16,9 +16,9 @@
     }
   },
   "devDependencies": {
-    "@skill-harness/core": "1.0.5",
-    "@skill-harness/adapters": "1.0.5",
-    "@skill-harness/cli": "1.0.5",
+    "@skill-harness/core": "file:../core",
+    "@skill-harness/adapters": "file:../adapters",
+    "@skill-harness/cli": "file:../cli",
     "typebox": "^1.1.38"
   }
 }

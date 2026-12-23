@@ -786,9 +786,9 @@ Adding another harness is the one extension point: implement `HarnessAdapter`
 (`packages/core/src/adapters/types.ts`) and register it in
 `packages/adapters/src/index.ts`.
 
-## Session harvesting & ecosystem defaults
+## Fictional exercises & ecosystem defaults
 
-`skill-harness harvest <session.jsonl> --out <dir> [--id <scenario-id>] [--name <skill>] [--prompt <text>] [--turn-index <N>] [--unique] [--json]` converts a real Pi session (or a specific classified turn) into a secret-redacted, schema-validated `specification.yaml` regression scenario ready for `skill-harness run`.
+Use `skill-harness harvest unresolved-review --out <dir>` to save a fictional test. Other exercises are `repeat-without-evidence`, `change-of-scope` and `failed-verification`. Harvest accepts no conversation, file selector, command or prompt. It writes a test specification only. It never installs a skill or runs a model.
 
 - **Default fast judge via `~/.pi/agent/ecosystem.json`:** `defaultJudge()` resolves `models.fast` and `modelFallbacks.fast` from `~/.pi/agent/ecosystem.json` when no explicit `--judge` or env override is set, preferring a non-metered provider (such as `openai-codex` OAuth or local runtimes) unless metered judging is explicitly opted in.
 - **Parallel-by-default & cross-OS:** CLI defaults to `--parallel 4`, resolves Windows `pi.cmd` shims natively, qualifies Pi `1.6.0` (plus forward-compatible 1.x subject minors), and uses contextual deferred tool activation inside Pi.

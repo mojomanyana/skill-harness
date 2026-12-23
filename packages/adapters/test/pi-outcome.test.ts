@@ -1,3 +1,4 @@
+import "./fake-pi-resolution.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
@@ -18,7 +19,10 @@ vi.mock("node:child_process", async (original) => {
   const actual = await original<typeof import("node:child_process")>();
   return { ...actual,
   spawn: vi.fn((...args: Parameters<typeof actual.spawn>) => {
-    if (args[0] !== "pi") return actual.spawn(...args);
+    if (args[0] !== "pi") {
+      if (!/(?:^|[\\/])git(?:\.exe)?$/i.test(args[0])) throw Error("Unmocked test process refused");
+      return actual.spawn(...args);
+    }
     replay.calls++;
     const child = new EventEmitter() as EventEmitter & { stdout: Readable; stderr: Readable; kill: ReturnType<typeof vi.fn> };
     child.stdout = new Readable({ read() {} });

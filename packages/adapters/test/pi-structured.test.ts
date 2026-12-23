@@ -1,3 +1,4 @@
+import "./fake-pi-resolution.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_FAILURE_MARKER, providerFailureFromTranscript } from "@skill-harness/core";
 import { EventEmitter } from "node:events";

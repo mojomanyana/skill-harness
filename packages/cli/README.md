@@ -53,7 +53,7 @@ for the complete workflow and its evidence limits.
 | `skill-harness add-test <skill> --skills <root> --id ID --title T ...` | scaffold a new scenario |
 | `skill-harness init <skill> --skills <root>` | write an offline spec template |
 | `skill-harness suggest <skill> --skills <root>` | draft a spec through Pi |
-| `skill-harness harvest <session.jsonl> --out <dir>` | turn a real Pi session into a redacted regression spec |
+| `skill-harness harvest <exercise> --out <dir> [--json]` | save one fictional test. See `--help` for supported exercise names. |
 | `skill-harness coverage <skill\|all> --skills <root>` | report declared instruction coverage |
 
 ## More

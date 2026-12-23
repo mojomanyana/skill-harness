@@ -47,7 +47,7 @@ describe("real-pi release smoke contract", () => {
 if [ "$2" = "lint" ]; then printf '%b\\n' "${lintOutput}" >&2; exit 1; fi
 if [ "$2" = "run" ]; then : > "${marker}"; fi
 exit 0`);
-        const result = spawnSync("/bin/bash", [scriptPath], {
+        const result = spawnSync(process.platform === "win32" ? "bash" : "/bin/bash", [scriptPath], {
           cwd: root, encoding: "utf8",
           env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH ?? ""}` },
         });
