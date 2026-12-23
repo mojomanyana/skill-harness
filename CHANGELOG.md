@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1 - 2026-12-23
+
+- Refresh the four linked packages and their exact dependency pins for the Principal release. The evaluation engine, scoring rules and public API are unchanged.
+
 ## 1.2.0 - 2026-11-30
 
 - The pi-daddy record-v1 reader accepts `mcp:<server>/<tool>` capability ids, which pi-daddy 1.4.0 can write when `PI_DADDY_CHILD_MCP=1`. The vendored contract stays byte-exact to the pi-daddy 1.1.3 pin; the reader widens only `ledgerCapabilityIdentifier`, and only while the pinned pattern is the 1.1.3 one. Unknown namespaces and malformed `mcp:` ids are still refused. Upgrade skill-harness before enabling MCP tools for governed children.
