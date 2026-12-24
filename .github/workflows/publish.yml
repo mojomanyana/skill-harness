@@ -62,5 +62,5 @@ jobs:
             "skill-harness-adapters-${VER}.tgz" \
             "skill-harness-cli-${VER}.tgz" \
             "skill-harness-${VER}.tgz"; do
-            npm publish "/tmp/release-tarballs/${tgz}" --provenance --access public
+            npm publish "/tmp/release-tarballs/${tgz}" --provenance --access public --tag "${{ contains(github.ref_name, '-v4.') && 'v4' || 'latest' }}"
           done
