@@ -1,5 +1,5 @@
 import { describe, test, expect, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, existsSync, mkdirSync, rmSync, readdirSync } from "node:fs";
+import { mkdtempSync, utimesSync, writeFileSync, existsSync, mkdirSync, rmSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -133,6 +133,10 @@ describe("createWorkspace", () => {
     mkdirSync(join(src, "_uncommitted"), { recursive: true });
     writeFileSync(join(src, "_uncommitted", "b.txt"), "2\n", "utf8");
 
+    // Equal byte counts and timestamps must not mask either edit.
+    for (const file of ["a.txt", "b.txt", "_staged/a.txt", "_uncommitted/b.txt"]) {
+      utimesSync(join(src, file), 1666570000, 1666570000);
+    }
     const ws = createWorkspace({ fixture: src }, { specDir: "/nonexistent" });
     tmps.push(ws.cwd);
     const status = git(ws.cwd, "status", "--porcelain");

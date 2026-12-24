@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import {
   discover, resolveSkill,
-  harvestSessionToSpec,
+  harvestExercise,
   loadSpec, parseSpec,
   appendScenario,
   parseModelRef,
@@ -824,7 +824,8 @@ export function help(): string {
   run/grade/calibrate save bounded private resources-*.json; unsupported host metrics stay unknown.
   In Pi: /skill-harness create <idea>             guided skill + optional agent + eval creation
   suggest <skill>    --skills <root> [--model prov:model] [--force]  LLM-draft a spec from SKILL.md (spends tokens)
-  harvest <session.jsonl> [--out dir] [--name skill]  turn a real Pi session into a redacted regression eval
+  harvest <exercise> --out <dir> [--json]  save a fictional test without reading a conversation
+    repeat-without-evidence | unresolved-review | change-of-scope | failed-verification
   list   --skills <root>                        discovered skills + spec status (${free("list")})
   lint   <skill|all> --skills <root>           validate specs/fixtures + results-consistency (${free("lint")}; CI gate; exits non-zero on findings)
   coverage <skill|all> --skills <root> [--strict]   which instruction sections have a declared test (${free("coverage")})
@@ -929,47 +930,13 @@ async function dispatch(argv: string[]): Promise<void> {
     case "create":
     case "author": throw new Error("Skill creation uses your current Pi model. Start Pi with skill-harness installed, then use /skill-harness create followed by your idea; it asks one necessary question at a time.");
     case "harvest": {
-      const turnJsonSource = flagStr(args, "turn-json");
-      const sessionPath = args._[0];
-      if (!turnJsonSource && !sessionPath) {
-        throw new Error(
-          "usage: skill-harness harvest (<session.jsonl> | --turn-json -|<file>) [--out dir] [--name skill] [--id scenarioId] [--turn-index N] [--unique] [--json]",
-        );
+      const [, id, flag, out, format] = argv;
+      if (flag !== "--out" || !out || out.startsWith("--") ||
+          !(argv.length === 4 || (argv.length === 5 && format === "--json"))) {
+        throw Error("Use skill-harness harvest <exercise> --out <dir> [--json]. Select an exercise from --help.");
       }
-      let turnInput: import("@skill-harness/core").HarvestTurnInput | undefined;
-      if (turnJsonSource) {
-        const rawJson = turnJsonSource === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(turnJsonSource), "utf8");
-        const parsed = JSON.parse(rawJson) as unknown;
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          throw new Error("--turn-json must provide a JSON object");
-        }
-        turnInput = parsed as import("@skill-harness/core").HarvestTurnInput;
-      }
-      const outDir = resolve(flagStr(args, "out", ".") ?? ".");
-      const skillName = flagStr(args, "name");
-      const scenarioId = flagStr(args, "id");
-      const prompt = flagStr(args, "prompt");
-      const turnIndexRaw = flagStr(args, "turn-index");
-      const turnIndex = turnIndexRaw !== undefined ? Number(turnIndexRaw) : undefined;
-      const notes = flagStr(args, "notes");
-      const unique = Boolean(args.flags.unique);
-      const asJson = Boolean(args.flags.json);
-      const res = harvestSessionToSpec({
-        ...(sessionPath ? { sessionPath } : {}),
-        ...(turnInput ? { turnInput } : {}),
-        outDir,
-        ...(skillName ? { skillName } : {}),
-        ...(scenarioId ? { scenarioId } : {}),
-        ...(prompt ? { prompt } : {}),
-        ...(turnIndex !== undefined ? { turnIndex } : {}),
-        ...(notes ? { notes } : {}),
-        ...(unique ? { unique } : {}),
-      });
-      if (asJson) {
-        console.log(JSON.stringify(res));
-      } else {
-        console.log(`Harvested ${res.skillName} -> ${res.specPath} (${res.editedFiles.length} edited file(s), ${res.verifyCommands.length} verify cmd(s))`);
-      }
+      const { scenarioId, reused } = harvestExercise(id, out);
+      console.log(format ? JSON.stringify({ scenarioId, reused }) : (reused ? "Already saved " : "Saved ") + scenarioId);
       return;
     }
     case "preflight": return cmdPreflight(args);

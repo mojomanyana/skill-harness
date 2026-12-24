@@ -245,8 +245,11 @@ scenarios:
 
 describe("publicView", () => {
   test("omits absolute runDir paths", () => {
-    const data = collectReport(seedSkill());
+    const skillDir = seedSkill();
+    const data = collectReport(skillDir);
+    expect(data.columns[0].tag).toBe("pi-fireworks-deepseek");
     const view = JSON.stringify(publicView(data));
+    expect(view).not.toContain(JSON.stringify(skillDir).slice(1, -1));
     expect(view).not.toMatch(/runDir/);
     expect(view).not.toMatch(/\/tmp\//);
   });

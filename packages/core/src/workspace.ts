@@ -223,11 +223,18 @@ export function createWorkspace(kind: WorkspaceKind, opts: { specDir: string; re
       // Before the pending changes land, so the remote holds the baseline only.
       if (opts.remote) bare = addLocalRemote(cwd);
       const [staged, uncommitted] = pending;
-      if (existsSync(staged)) {
+      // Windows can preserve the source timestamp across a copy. Git can
+      // then miss same-size edits. Rebuild this disposable index from its
+      // existing tree to discard the cached stats without touching the files.
+      const stage = existsSync(staged), edit = existsSync(uncommitted);
+      const git = (...args: string[]) => execFileSync("git", args, { cwd, timeout: GIT_TIMEOUT_MS, encoding: "utf8" }).trim();
+      if (process.platform === "win32" && (stage || edit)) git("read-tree", "HEAD");
+      if (stage) {
         cpSync(staged, cwd, { recursive: true });
-        execFileSync("git", ["add", "-A"], { cwd, timeout: GIT_TIMEOUT_MS });
+        git("add", "-A");
+        if (process.platform === "win32" && edit) git("read-tree", git("write-tree"));
       }
-      if (existsSync(uncommitted)) cpSync(uncommitted, cwd, { recursive: true });
+      if (edit) cpSync(uncommitted, cwd, { recursive: true });
     }
   } catch (e) {
     cleanup(); // never leak a temp dir on a setup failure

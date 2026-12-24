@@ -91,5 +91,5 @@ each other.
 - Repo + full docs: https://github.com/mojomanyana/skill-harness
 - Step-by-step usage: [`docs/USAGE.md`](https://github.com/mojomanyana/skill-harness/blob/main/docs/USAGE.md)
 - CI Action (free spec lint on every PR): `uses: mojomanyana/skill-harness@latest` (or pin a version tag to freeze)
-- Session harvesting: `skill-harness harvest <session.jsonl> --out <dir>` turns real Pi sessions into redacted `specification.yaml` regression scenarios.
+- Use `skill-harness harvest unresolved-review --out <dir>` to save a fictional test. Other exercises are `repeat-without-evidence`, `change-of-scope` and `failed-verification`. Harvest accepts no conversation, file selector, command or prompt. It writes a test specification only. It never installs a skill or runs a model.
 - Default fast judge resolution reads `models.fast` from `~/.pi/agent/ecosystem.json` when `--judge` is omitted.

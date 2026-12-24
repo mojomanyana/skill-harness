@@ -1,6 +1,6 @@
 {
   "name": "@skill-harness/pi-extension",
-  "version": "1.2.1",
+  "version": "1.3.0-v4.1",
   "type": "module",
   "private": true,
   "peerDependencies": {
@@ -16,9 +16,9 @@
     }
   },
   "devDependencies": {
-    "@skill-harness/core": "1.0.5",
-    "@skill-harness/adapters": "1.0.5",
-    "@skill-harness/cli": "1.0.5",
+    "@skill-harness/core": "file:../core",
+    "@skill-harness/adapters": "file:../adapters",
+    "@skill-harness/cli": "file:../cli",
     "typebox": "^1.1.38"
   }
 }

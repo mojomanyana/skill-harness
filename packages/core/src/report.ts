@@ -1,7 +1,7 @@
 import { runSummaryLines, summarizeRun, requestedSubject } from "./run-summary.js";
 import { modelProfileLabel } from "./adapters/types.js";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { loadSpec, type ShipBar } from "./spec.js";
 import { readResults, normalizeScenarioResult, finalizeResults, scoreContextFor, type ResultsFile } from "./results.js";
 import { collectLift, liftHeadline, type Lift } from "./lift.js";
@@ -100,7 +100,7 @@ export function collectReport(skillDir: string): ReportData {
       const grade = normalized.some((s, i) => s !== r.scenarios[i])
         ? finalizeResults({ ...r, scenarios: normalized }, scoreContextFor(r, spec)).effective_grade
         : r.effective_grade;
-      const tagName = tagDir.split("/").pop()!;
+      const tagName = basename(tagDir);
       const cells: RunColumn["cells"] = {};
       for (const s of normalized) {
         const boundary = boundaryByCell.get(`${tagName}\u0000${r.mode}\u0000${s.id}`);

@@ -1,6 +1,6 @@
 import { runSummaryLines } from "./run-summary.js";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import type { Spec, Scenario } from "./spec.js";
 import { sourceHashes, sourceHashRoots } from "./sources.js";
 import type { HarnessAdapter, ModelRef, RunMode } from "./adapters/types.js";
@@ -337,12 +337,13 @@ async function runRep(scenario: Scenario, rep: number, repCount: number, ctx: Ru
   const repField = repCount > 1 ? { rep } : {};
   const arm = ctx.arm ?? NONE_ARM;
   const skillsRoot = ctx.skillsRoot ?? dirname(ctx.skillDir);
-  // Arm paths are per-run/per-workspace values. Plain split/join avoids treating
-  // temp-path characters as regex syntax.
+  // Expand once so replacement values are literal. Only the path attached
+  // to a placeholder uses native separators. Other environment text is opaque.
   const armEnvFor = (workspace: string): Record<string, string> | undefined => Object.keys(arm.env).length
-    ? Object.fromEntries(Object.entries(arm.env).map(([k, v]) => [k, v
-        .split("<run-dir>").join(runDir)
-        .split("<workspace>").join(workspace)]))
+    ? Object.fromEntries(Object.entries(arm.env).map(([k, v]) => [k, v.replace(
+        /<(run-dir|workspace)>(\/[^\s<>:;]*)?/g,
+        (_, kind, suffix = "") => (kind === "run-dir" ? runDir : workspace) + suffix.replaceAll("/", sep),
+      )]))
     : undefined;
   if (rep === 0) {
     log(`  ${scenario.id} (${scenario.title})${repCount > 1 ? ` ×${repCount}` : ""} …`);

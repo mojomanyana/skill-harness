@@ -1,11 +1,11 @@
 // packages/pi-extension/src/index.ts
 import { readFileSync as readFileSync30 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename11, dirname as dirname17, join as join38 } from "node:path";
+import { basename as basename11, dirname as dirname18, join as join38 } from "node:path";
 
 // packages/pi-extension/src/commands.ts
-import { existsSync as existsSync27 } from "node:fs";
-import { dirname as dirname16, join as join37, resolve as resolve26, relative as relative11 } from "node:path";
+import { existsSync as existsSync26 } from "node:fs";
+import { dirname as dirname17, join as join37, resolve as resolve26, relative as relative12 } from "node:path";
 
 // packages/core/dist/spec.js
 import { readFileSync } from "node:fs";
@@ -3808,74 +3808,206 @@ function loadSpec(file) {
 }
 
 // packages/core/dist/harvest.js
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync as readFileSync2, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { lstatSync as lstatSync2, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync9, realpathSync as realpathSync3, renameSync, rmdirSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { dirname as dirname3, join as join9, relative as relative5, resolve as resolve7 } from "node:path";
 
-// packages/core/dist/redaction.js
-var MAX_VALUE_CHARS = 2e3;
-var REDACTED = "[redacted]";
-var SECRET_KEY = /^(.*[-_])?(password|passwd|secret|token|api[-_]?key|apikey|auth|authorization|credential|private[-_]?key|access[-_]?key|session[-_]?key)([-_].*)?$/i;
-var QUOTED_SECRET_KEY_VALUE = /((["'])[A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?key|secret|token|password|passwd|auth|credential)[A-Za-z0-9_.-]*\2\s*:\s*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')/gi;
-var SECRET_VALUE = [
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
-  /\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi,
-  /\bBasic\s+[A-Za-z0-9+/=]{12,}/gi,
-  /\bsk-[A-Za-z0-9_-]{12,}\b/g,
-  /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g,
-  /\bAIza[0-9A-Za-z_-]{20,}\b/g,
-  /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  /\b([A-Z0-9_]*(?:API[_-]?KEY|ACCESS[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|AUTH|CREDENTIAL)[A-Z0-9_]*)\s*([:=])\s*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s"'`;,}\]]+)/gi,
-  /\b([a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi
-];
-function redactText(input, homeDir) {
-  let out = input;
-  out = out.replace(QUOTED_SECRET_KEY_VALUE, (_m, prefix) => `${prefix}"${REDACTED}"`);
-  out = out.replace(SECRET_VALUE[SECRET_VALUE.length - 1], `$1${REDACTED}@`);
-  out = out.replace(SECRET_VALUE[SECRET_VALUE.length - 2], `$1$2${REDACTED}`);
-  for (const re of SECRET_VALUE.slice(0, -2))
-    out = out.replace(re, REDACTED);
-  if (homeDir && homeDir.length > 1)
-    out = out.split(homeDir).join("~");
-  return out;
+// packages/core/dist/lint.js
+import { existsSync as existsSync6, statSync as statSync5, readdirSync as readdirSync6, readFileSync as readFileSync8 } from "node:fs";
+import { basename, dirname as dirname2, isAbsolute as isAbsolute6, join as join8, resolve as resolve6 } from "node:path";
+
+// packages/core/dist/instruction-coverage.js
+import { existsSync, readFileSync as readFileSync2 } from "node:fs";
+import { resolve, dirname, relative, isAbsolute } from "node:path";
+var FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+var ATX = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+var SETEXT_H1 = /^\s{0,3}=+\s*$/;
+var SETEXT_H2 = /^\s{0,3}-+\s*$/;
+function slugify(title) {
+  return title.toLowerCase().replace(/[`*_~[\]()]/g, "").replace(/[^\p{L}\p{N}\s-]/gu, "").trim().replace(/\s+/g, "-");
 }
-function truncate(input, max = MAX_VALUE_CHARS) {
-  if (input.length <= max)
-    return input;
-  return `${input.slice(0, max)}\u2026 [truncated ${input.length - max} chars]`;
-}
-function redactArgs(args, homeDir, depth = 0) {
-  if (args === null || typeof args !== "object" || Array.isArray(args))
-    return {};
-  const out = {};
-  for (const [key, value] of Object.entries(args)) {
-    if (SECRET_KEY.test(key)) {
-      out[key] = REDACTED;
+function parseSections(markdown) {
+  const lines = markdown.split("\n");
+  const found = [];
+  const seen = /* @__PURE__ */ new Map();
+  let fence = null;
+  const start = frontmatterEnd(lines);
+  const push = (title, depth, startLine) => {
+    const base = slugify(title);
+    if (base === "")
+      return;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    found.push({ slug: n === 0 ? base : `${base}-${n}`, title, depth, startLine });
+  };
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i];
+    const fenceMatch = FENCE.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      if (fence === null)
+        fence = marker;
+      else if (fence === marker)
+        fence = null;
       continue;
     }
-    out[key] = redactValue(value, homeDir, depth);
+    if (fence !== null)
+      continue;
+    const atx = ATX.exec(line);
+    if (atx) {
+      push(atx[2], atx[1].length, i + 1);
+      continue;
+    }
+    const prev = i > start ? lines[i - 1] : "";
+    if (prev.trim() !== "" && !ATX.test(prev)) {
+      if (SETEXT_H1.test(line))
+        push(prev.trim(), 1, i);
+      else if (SETEXT_H2.test(line) && /[^-\s]/.test(prev))
+        push(prev.trim(), 2, i);
+    }
   }
-  return out;
+  return found.map((s, i) => ({
+    ...s,
+    endLine: i + 1 < found.length ? found[i + 1].startLine - 1 : lines.length
+  }));
 }
-function redactValue(value, homeDir, depth) {
-  if (typeof value === "string")
-    return truncate(redactText(value, homeDir));
-  if (typeof value === "number" || typeof value === "boolean" || value === null)
-    return value;
-  if (depth >= 3)
-    return "[nested]";
-  if (Array.isArray(value))
-    return value.slice(0, 20).map((v) => redactValue(v, homeDir, depth + 1));
-  if (typeof value === "object")
-    return redactArgs(value, homeDir, depth + 1);
-  return String(value);
+function frontmatterEnd(lines) {
+  if (lines[0]?.trim() !== "---")
+    return 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].trim() === "---")
+      return i + 1;
+  }
+  return 0;
+}
+function parseCoversRef(raw) {
+  const hash4 = raw.indexOf("#");
+  if (hash4 < 0)
+    return { raw, file: raw.trim() };
+  return { raw, file: raw.slice(0, hash4).trim(), slug: raw.slice(hash4 + 1).trim() || void 0 };
+}
+function computeCoverage(opts) {
+  const fileSections = /* @__PURE__ */ new Map();
+  const readSections = (file) => {
+    if (fileSections.has(file))
+      return fileSections.get(file);
+    const abs = opts.fileOverrides?.[file] ?? (isAbsolute(file) ? file : resolve(opts.specDir, file));
+    if (!existsSync(abs))
+      return null;
+    const sections2 = parseSections(readFileSync2(abs, "utf8"));
+    fileSections.set(file, sections2);
+    return sections2;
+  };
+  for (const f of opts.baseFiles ?? [])
+    readSections(f);
+  const bySection = /* @__PURE__ */ new Map();
+  const key = (file, slug) => `${file}#${slug}`;
+  const ensure = (file, section) => {
+    const k = key(file, section.slug);
+    let entry = bySection.get(k);
+    if (!entry) {
+      entry = { file, section, scenarios: [] };
+      bySection.set(k, entry);
+    }
+    return entry;
+  };
+  for (const [file, sections2] of fileSections)
+    for (const s of sections2)
+      ensure(file, s);
+  const broken = [];
+  const unmapped = [];
+  const attach = (id, refs) => {
+    for (const raw of refs) {
+      const ref = parseCoversRef(raw);
+      const sections2 = readSections(ref.file);
+      if (sections2 === null) {
+        broken.push({ scenarioId: id, raw, reason: "file-missing", didYouMean: [] });
+        continue;
+      }
+      for (const s of sections2)
+        ensure(ref.file, s);
+      if (ref.slug === void 0) {
+        for (const s of sections2)
+          ensure(ref.file, s).scenarios.push(id);
+        continue;
+      }
+      const match = sections2.find((s) => s.slug === ref.slug);
+      if (!match) {
+        broken.push({
+          scenarioId: id,
+          raw,
+          reason: "section-missing",
+          didYouMean: nearest(ref.slug, sections2.map((s) => s.slug))
+        });
+        continue;
+      }
+      ensure(ref.file, match).scenarios.push(id);
+    }
+  };
+  for (const s of opts.scenarios) {
+    if (!s.covers || s.covers.length === 0) {
+      unmapped.push(s.id);
+      continue;
+    }
+    attach(s.id, s.covers);
+  }
+  const sections = [...bySection.values()].sort((a, b) => a.file.localeCompare(b.file) || a.section.startLine - b.section.startLine);
+  const covered = sections.filter((s) => s.scenarios.length > 0);
+  const uncovered = sections.filter((s) => s.scenarios.length === 0);
+  return {
+    sections,
+    covered,
+    uncovered,
+    broken,
+    unmapped,
+    pct: sections.length === 0 ? 0 : Math.round(covered.length / sections.length * 100)
+  };
+}
+function nearest(target, candidates, limit = 3) {
+  return candidates.map((c) => ({ c, d: distance(target, c) })).filter(({ c, d }) => d <= Math.max(3, Math.floor(c.length / 2))).sort((a, b) => a.d - b.d).slice(0, limit).map(({ c }) => c);
+}
+function distance(a, b) {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let last = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, last + (a[i - 1] === b[j - 1] ? 0 : 1));
+      last = tmp;
+    }
+  }
+  return prev[b.length];
+}
+function formatCoverage(report, skill) {
+  const out = [];
+  out.push(`${skill}: ${report.covered.length}/${report.sections.length} sections have a declared test (${report.pct}%)`);
+  out.push("");
+  if (report.uncovered.length) {
+    out.push("  no test declares coverage of:");
+    for (const s of report.uncovered)
+      out.push(`    ${s.file}#${s.section.slug}  (${s.section.title})`);
+    out.push("");
+  }
+  if (report.broken.length) {
+    out.push("  broken references:");
+    for (const b of report.broken) {
+      const hint = b.didYouMean.length ? ` \u2014 did you mean ${b.didYouMean.map((s) => `#${s}`).join(", ")}?` : "";
+      out.push(`    ${b.scenarioId}: ${b.raw} (${b.reason})${hint}`);
+    }
+    out.push("");
+  }
+  if (report.unmapped.length) {
+    out.push(`  scenarios with no \`covers\`: ${report.unmapped.join(", ")}`);
+    out.push("");
+  }
+  out.push("  `covers` records a declared link, not proof the behaviour is tested.");
+  return out.join("\n");
 }
 
-// packages/core/dist/discover.js
-import { existsSync as existsSync2, readdirSync, statSync } from "node:fs";
-import { join as join2, resolve as resolve2 } from "node:path";
+// packages/core/dist/results.js
+import { mkdirSync, readFileSync as readFileSync3, writeFileSync, existsSync as existsSync2, readdirSync, appendFileSync } from "node:fs";
+import { join, relative as relative2, sep } from "node:path";
+import { createHash as createHash2 } from "node:crypto";
 
 // packages/core/dist/adapters/types.js
 var THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -3918,11 +4050,6 @@ function parseModelRef(token) {
 function modelSlug(ref) {
   return `${ref.provider}-${ref.model}${ref.thinking ? `--thinking-${ref.thinking}` : ""}`.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
 }
-
-// packages/core/dist/results.js
-import { mkdirSync as mkdirSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync2, existsSync as existsSync3, readdirSync as readdirSync2, appendFileSync } from "node:fs";
-import { join as join3, relative, sep } from "node:path";
-import { createHash as createHash2 } from "node:crypto";
 
 // packages/core/dist/score.js
 function letterFor(pct) {
@@ -4004,6 +4131,67 @@ import { createHash } from "node:crypto";
 
 // packages/core/dist/capture-trace-types.js
 var EXECUTION_TRACE_VERSION = 2;
+
+// packages/core/dist/redaction.js
+var MAX_VALUE_CHARS = 2e3;
+var REDACTED = "[redacted]";
+var SECRET_KEY = /^(.*[-_])?(password|passwd|secret|token|api[-_]?key|apikey|auth|authorization|credential|private[-_]?key|access[-_]?key|session[-_]?key)([-_].*)?$/i;
+var QUOTED_SECRET_KEY_VALUE = /((["'])[A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?key|secret|token|password|passwd|auth|credential)[A-Za-z0-9_.-]*\2\s*:\s*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')/gi;
+var SECRET_VALUE = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+  /\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi,
+  /\bBasic\s+[A-Za-z0-9+/=]{12,}/gi,
+  /\bsk-[A-Za-z0-9_-]{12,}\b/g,
+  /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g,
+  /\bAIza[0-9A-Za-z_-]{20,}\b/g,
+  /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+  /\b([A-Z0-9_]*(?:API[_-]?KEY|ACCESS[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|AUTH|CREDENTIAL)[A-Z0-9_]*)\s*([:=])\s*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s"'`;,}\]]+)/gi,
+  /\b([a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi
+];
+function redactText(input, homeDir) {
+  let out = input;
+  out = out.replace(QUOTED_SECRET_KEY_VALUE, (_m, prefix) => `${prefix}"${REDACTED}"`);
+  out = out.replace(SECRET_VALUE[SECRET_VALUE.length - 1], `$1${REDACTED}@`);
+  out = out.replace(SECRET_VALUE[SECRET_VALUE.length - 2], `$1$2${REDACTED}`);
+  for (const re of SECRET_VALUE.slice(0, -2))
+    out = out.replace(re, REDACTED);
+  if (homeDir && homeDir.length > 1)
+    out = out.split(homeDir).join("~");
+  return out;
+}
+function truncate(input, max = MAX_VALUE_CHARS) {
+  if (input.length <= max)
+    return input;
+  return `${input.slice(0, max)}\u2026 [truncated ${input.length - max} chars]`;
+}
+function redactArgs(args, homeDir, depth = 0) {
+  if (args === null || typeof args !== "object" || Array.isArray(args))
+    return {};
+  const out = {};
+  for (const [key, value] of Object.entries(args)) {
+    if (SECRET_KEY.test(key)) {
+      out[key] = REDACTED;
+      continue;
+    }
+    out[key] = redactValue(value, homeDir, depth);
+  }
+  return out;
+}
+function redactValue(value, homeDir, depth) {
+  if (typeof value === "string")
+    return truncate(redactText(value, homeDir));
+  if (typeof value === "number" || typeof value === "boolean" || value === null)
+    return value;
+  if (depth >= 3)
+    return "[nested]";
+  if (Array.isArray(value))
+    return value.slice(0, 20).map((v) => redactValue(v, homeDir, depth + 1));
+  if (typeof value === "object")
+    return redactArgs(value, homeDir, depth + 1);
+  return String(value);
+}
 
 // packages/core/dist/execution-trace.js
 var QUALIFIED_PI_VERSIONS = ["1.6.1"];
@@ -4644,14 +4832,14 @@ function timestampSlug(iso) {
 }
 function runDirFor(skillDir, harness, model, timestamp2, armName) {
   const arm = armName && armName !== "none" ? `+${armName}` : "";
-  return join3(skillDir, "tests", "results", `${harness}-${modelSlug(model)}${arm}`, timestampSlug(timestamp2));
+  return join(skillDir, "tests", "results", `${harness}-${modelSlug(model)}${arm}`, timestampSlug(timestamp2));
 }
 function transcriptPath(runDir, scenarioId, mode, rep) {
   const base = rep === void 0 ? `${scenarioId}.${mode}` : `${scenarioId}.${mode}.rep${rep}`;
-  return join3(runDir, `${base}.txt`);
+  return join(runDir, `${base}.txt`);
 }
 function resultsPath(runDir) {
-  return join3(runDir, "results.yaml");
+  return join(runDir, "results.yaml");
 }
 function normalizeScenarioResult(s) {
   const panels = s.rep_judgments;
@@ -4740,9 +4928,9 @@ function writtenResultsDigest(result) {
 function writeResults(runDir, draft, ctx) {
   const results = finalizeResults(draft, ctx);
   validateResults(results);
-  mkdirSync2(runDir, { recursive: true });
+  mkdirSync(runDir, { recursive: true });
   const text2 = yaml.dump(results, { lineWidth: 100 });
-  writeFileSync2(resultsPath(runDir), text2, "utf8");
+  writeFileSync(resultsPath(runDir), text2, "utf8");
   writtenDigests.set(results, createHash2("sha256").update(text2).digest("hex"));
   return results;
 }
@@ -4992,13 +5180,13 @@ report.html
 !results.yaml
 `;
 function ensureResultsGitignore(resultsRoot) {
-  mkdirSync2(resultsRoot, { recursive: true });
-  const giPath = join3(resultsRoot, ".gitignore");
-  const existing = existsSync3(giPath) ? readFileSync3(giPath, "utf8") : "";
+  mkdirSync(resultsRoot, { recursive: true });
+  const giPath = join(resultsRoot, ".gitignore");
+  const existing = existsSync2(giPath) ? readFileSync3(giPath, "utf8") : "";
   if (existing.startsWith(GITIGNORE_BODY))
     return;
   const preserved = existing.split("\n").filter((l) => l.startsWith("!") && l.trim() !== "!results.yaml");
-  writeFileSync2(giPath, GITIGNORE_BODY + preserved.map((l) => l + "\n").join(""), "utf8");
+  writeFileSync(giPath, GITIGNORE_BODY + preserved.map((l) => l + "\n").join(""), "utf8");
 }
 var REP_SUFFIX_RE = /\.rep(\d+)\.(?:(?:judge|diff)\.txt|(?:trace|events)\.jsonl|txt)$/;
 function repIndexOf(filename) {
@@ -5019,27 +5207,27 @@ function sortByRep(files) {
   });
 }
 function findTranscriptFiles(runDir, scenarioId, mode) {
-  if (!existsSync3(runDir))
+  if (!existsSync2(runDir))
     return [];
   const escapedId = scenarioId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const matcher = mode !== void 0 ? new RegExp(`^${escapedId}\\.${mode}(\\.rep\\d+)?\\.txt$`) : null;
-  const files = readdirSync2(runDir).filter((f) => matcher ? matcher.test(f) : f.startsWith(`${scenarioId}.`) && f.endsWith(".txt") && !f.endsWith(".judge.txt") && !f.endsWith(".diff.txt"));
+  const files = readdirSync(runDir).filter((f) => matcher ? matcher.test(f) : f.startsWith(`${scenarioId}.`) && f.endsWith(".txt") && !f.endsWith(".judge.txt") && !f.endsWith(".diff.txt"));
   return sortByRep(files);
 }
 function judgeRawPath(runDir, scenarioId, mode, rep) {
   const base = rep === void 0 ? `${scenarioId}.${mode}` : `${scenarioId}.${mode}.rep${rep}`;
-  return join3(runDir, `${base}.judge.txt`);
+  return join(runDir, `${base}.judge.txt`);
 }
 function findJudgeRawFiles(runDir, scenarioId, mode) {
-  if (!existsSync3(runDir))
+  if (!existsSync2(runDir))
     return [];
   const esc = scenarioId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = mode === void 0 ? new RegExp(`^${esc}\\..*\\.judge\\d*\\.txt$`) : new RegExp(`^${esc}\\.${mode}(\\.rep\\d+)?\\.judge\\d*\\.txt$`);
-  return sortByRep(readdirSync2(runDir).filter((f) => re.test(f)));
+  return sortByRep(readdirSync(runDir).filter((f) => re.test(f)));
 }
 function diffPath(runDir, scenarioId, mode, rep) {
   const base = rep === void 0 ? `${scenarioId}.${mode}` : `${scenarioId}.${mode}.rep${rep}`;
-  return join3(runDir, `${base}.diff.txt`);
+  return join(runDir, `${base}.diff.txt`);
 }
 function rebuildScenarioResult(fresh, prior, policy) {
   const { id, criterion_count: freshCriterionCount, judge_verdict, judge_reason, suspect, override: _freshOverride, note: _freshNote, reps: reps2, passes, clean, flakiness, pass_threshold, ungraded_reps, metrics: freshMetrics, usage: freshUsage, subject_calls: freshSubjectCalls, objective: freshObjective, adjudication: freshAdjudication, rep_judgments: freshRepJudgments, ...rest } = fresh;
@@ -5088,27 +5276,27 @@ function rebuildScenarioResult(fresh, prior, policy) {
 }
 function tracePath(runDir, scenarioId, mode, rep) {
   const base = rep === void 0 ? `${scenarioId}.${mode}` : `${scenarioId}.${mode}.rep${rep}`;
-  return join3(runDir, `${base}.trace.jsonl`);
+  return join(runDir, `${base}.trace.jsonl`);
 }
 function findDiffFiles(runDir, scenarioId, mode) {
-  if (!existsSync3(runDir))
+  if (!existsSync2(runDir))
     return [];
   const esc = scenarioId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = mode === void 0 ? new RegExp(`^${esc}\\..*\\.diff\\.txt$`) : new RegExp(`^${esc}\\.${mode}(\\.rep\\d+)?\\.diff\\.txt$`);
-  return sortByRep(readdirSync2(runDir).filter((f) => re.test(f)));
+  return sortByRep(readdirSync(runDir).filter((f) => re.test(f)));
 }
 function findTraceFiles(runDir, scenarioId, mode) {
-  if (!existsSync3(runDir))
+  if (!existsSync2(runDir))
     return [];
   const esc = scenarioId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = mode === void 0 ? new RegExp(`^${esc}\\..*\\.trace\\.jsonl$`) : new RegExp(`^${esc}\\.${mode}(\\.rep\\d+)?\\.trace\\.jsonl$`);
-  return sortByRep(readdirSync2(runDir).filter((f) => re.test(f)));
+  return sortByRep(readdirSync(runDir).filter((f) => re.test(f)));
 }
 function preserveTranscript(resultsRoot, runDir, scenarioId) {
-  const record = existsSync3(resultsPath(runDir)) ? readResults(runDir).scenarios.find((scenario) => scenario.id === scenarioId) : void 0;
+  const record = existsSync2(resultsPath(runDir)) ? readResults(runDir).scenarios.find((scenario) => scenario.id === scenarioId) : void 0;
   const judgeInputs = (record?.rep_judgments ?? []).flatMap((panel) => panel.judgments.flatMap((judgment) => {
     const input = judgment.input;
-    return input && input.artifact === `judge-input.${input.sha256}.txt` && /^[a-f0-9]{64}$/.test(input.sha256) && existsSync3(join3(runDir, input.artifact)) ? [input.artifact] : [];
+    return input && input.artifact === `judge-input.${input.sha256}.txt` && /^[a-f0-9]{64}$/.test(input.sha256) && existsSync2(join(runDir, input.artifact)) ? [input.artifact] : [];
   }));
   const files = [
     ...findTranscriptFiles(runDir, scenarioId),
@@ -5124,11 +5312,11 @@ function preserveTranscript(resultsRoot, runDir, scenarioId) {
   if (files.length === 0)
     return;
   ensureResultsGitignore(resultsRoot);
-  const giPath = join3(resultsRoot, ".gitignore");
+  const giPath = join(resultsRoot, ".gitignore");
   const existingLines = readFileSync3(giPath, "utf8").split("\n");
   const newLines = [];
   for (const file of files) {
-    const rel = relative(resultsRoot, join3(runDir, file)).split(sep).join("/");
+    const rel = relative2(resultsRoot, join(runDir, file)).split(sep).join("/");
     const line = `!${rel}`;
     if (!existingLines.includes(line) && !newLines.includes(line)) {
       newLines.push(line);
@@ -5139,122 +5327,15 @@ function preserveTranscript(resultsRoot, runDir, scenarioId) {
   }
 }
 
-// packages/core/dist/run-summary.js
-function requestedSubject(results) {
-  return results.subject_profile ?? (results.model.includes(":") ? parseModelRef(results.model) : { provider: "unknown", model: results.model });
-}
-function comparisonProfile(results) {
-  const header2 = modelProfileKey(results.judge);
-  const identities = (calls) => [...new Set(calls.flatMap((call) => call.observedModels).filter((model) => model.provider !== null || model.model !== null).map((model) => JSON.stringify([model.provider, model.model])))].sort();
-  const scenarios = [...results.scenarios].sort((a, b) => a.id.localeCompare(b.id));
-  const assigned = scenarios.flatMap((scenario) => (scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments.map((judgment) => [scenario.id, panel.repetition, judgment.ordinal, modelProfileKey(judgment.judge)])));
-  const judges = assigned.some((row) => row[3] !== header2) ? assigned.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) : null;
-  const sorted = (rows) => rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-  const attemptIdentities = (calls) => calls.map((call) => identities([call])).filter((value, index2, all) => index2 === 0 || JSON.stringify(value) !== JSON.stringify(all[index2 - 1]));
-  const observed = scenarios.map((scenario) => ({
-    id: scenario.id,
-    subject: sorted((scenario.subject_calls ?? []).map((call) => ({ repetition: call.repetition, turn: call.turn, identities: identities([call.observation]) })).filter((call) => call.identities.length)),
-    judge: sorted((scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments.map((judgment) => ({
-      repetition: panel.repetition,
-      ordinal: judgment.ordinal,
-      attempts: attemptIdentities(judgment.calls ?? [])
-    })).filter((judgment) => judgment.attempts.some((attempt) => attempt.length))))
-  })).filter((scenario) => scenario.subject.length || scenario.judge.length);
-  return JSON.stringify({ subject: modelProfileKey(requestedSubject(results)), judge: header2, judges, observed });
-}
-function usageCoverage(calls, expected) {
-  const counters = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"];
-  return {
-    recordedInvocations: calls.length,
-    expectedInvocations: expected,
-    completeInvocationCoverage: expected !== null && calls.length === expected,
-    // Report a subtotal with its coverage. Missing/error calls can still have usage.
-    counters: Object.fromEntries(counters.map((key) => {
-      const values = calls.map((call) => call.usage[key]).filter((value) => value !== null);
-      const observedMessages = calls.reduce((sum, call) => sum + call.usageCoverage.assistantMessages, 0);
-      const reportedMessages = calls.reduce((sum, call) => sum + call.usageCoverage[key], 0);
-      return [key, {
-        reportedSubtotal: values.length ? values.reduce((sum, value) => sum + value, 0) : null,
-        reportedInvocations: values.length,
-        reportedMessages,
-        observedMessages,
-        complete: expected !== null && calls.length === expected && expected > 0 && observedMessages > 0 && reportedMessages === observedMessages
-      }];
-    }))
-  };
-}
-function summarizeRun(results) {
-  const subjects = results.scenarios.flatMap((scenario) => (scenario.subject_calls ?? []).map((call) => call.observation));
-  const judges = results.scenarios.flatMap((scenario) => (scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments.flatMap((judgment) => judgment.calls ?? [])));
-  const verdicts = effectiveVerdicts(results.scenarios).map((scenario) => scenario.verdict);
-  const observed = (calls) => [...new Map(calls.flatMap((call) => call.observedModels).map((model) => [JSON.stringify(model), model])).values()];
-  const count = (name) => verdicts.filter((verdict) => verdict === name).length;
-  const panels = results.scenarios.flatMap((scenario) => scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments);
-  const unknownAttempts = results.scenarios.some((scenario) => !scenario.rep_judgments && scenario.metrics?.judge_calls !== 0) || panels.some((judgment) => judgment.judgeFormat !== "json");
-  const expectedJudges = unknownAttempts ? null : panels.reduce((sum, judgment) => sum + 1 + (judgment.judgeRetries ?? 0), 0);
-  return {
-    subject: { requested: requestedSubject(results), observedModels: observed(subjects), effectiveThinking: null },
-    judge: { requested: results.judge, observedModels: observed(judges), effectiveThinking: null },
-    outcomes: {
-      scenarios: results.scenarios.length,
-      passed: count("PASS"),
-      recordedFailures: count("FAIL"),
-      executionOrEvidenceErrors: count("ERROR"),
-      ungraded: count("UNGRADED"),
-      notMeasured: count("NOT-MEASURED"),
-      ambiguous: count("JUDGE-AMBIGUOUS"),
-      suspect: results.scenarios.filter((scenario) => scenario.suspect).length,
-      overrides: results.scenarios.filter((scenario) => scenario.override !== null).length,
-      recordedExecutionOrEvidenceErrors: results.scenarios.filter((scenario) => scenario.judge_verdict === "ERROR" || scenario.objective?.status === "ERROR").length
-    },
-    usage: { subject: usageCoverage(subjects, null), judge: usageCoverage(judges, expectedJudges) },
-    accounting: {
-      scope: "retained judgment attempts; report performs no calls",
-      cumulativeJudgeCallsRecorded: results.scenarios.every((scenario) => scenario.metrics) ? results.scenarios.reduce((sum, scenario) => sum + scenario.metrics.judge_calls, 0) : null,
-      costs: "Subject provider-reported totals and price-table estimates stay distinct; missing or mixed cost observations leave the total unavailable. Subscription usage is not a billed amount. Judge costs remain separate and unavailable here."
-    },
-    evidence: {
-      traceBoundJudgments: results.scenarios.flatMap((scenario) => scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments).filter((judgment) => judgment.input?.execution === "verified").length,
-      subjectObservationScope: "retained invocations; earlier retries may be unavailable",
-      providerRequests: null
-    },
-    reuse: "Saved answers and judgments are historical evidence; diagnose gives the per-scenario reuse plan. Reuse is not a fresh trial.",
-    limits: "Matching requested profiles do not establish equal effective thinking; absent model observations remain unqualified. Errors are not product failures. A recorded FAIL requires contract/judge diagnosis. Usage subtotals are not billing or whole-host costs."
-  };
-}
-function runSummaryLines(results) {
-  const summary = summarizeRun(results);
-  const observed = (items) => items.length ? items.map((item) => `${item.provider ?? "unknown"}:${item.model ?? "unknown"}`).join(", ") : "unknown";
-  const patch = results.harness_cli_qualification;
-  const qualificationLines = [];
-  if (patch) {
-    const minor = patch.qualified_version.split(".").slice(0, 2).join(".");
-    const relation = results.harness_cli_version?.startsWith(`${minor}.`) ? `patch of qualified ${minor}.x` : "forward-compatible 1.x minor";
-    qualificationLines.push(`Pi ${results.harness_cli_version}: ${relation} (qualified: ${patch.qualified_version})`);
-  }
-  return [
-    ...qualificationLines,
-    `Subject requested: ${modelProfileLabel(summary.subject.requested)}; observed: ${observed(summary.subject.observedModels)}; effective thinking: unknown`,
-    `Judge requested: ${modelProfileLabel(summary.judge.requested)}; observed: ${observed(summary.judge.observedModels)}; effective thinking: unknown`,
-    `Effective outcomes: ${summary.outcomes.passed} PASS, ${summary.outcomes.recordedFailures} FAIL, ${summary.outcomes.executionOrEvidenceErrors} ERROR, ${summary.outcomes.ungraded} UNGRADED, ${summary.outcomes.notMeasured} NOT-MEASURED, ${summary.outcomes.ambiguous} JUDGE-AMBIGUOUS. Additional flags: ${summary.outcomes.suspect} suspect, ${summary.outcomes.overrides} overrides; ${summary.outcomes.recordedExecutionOrEvidenceErrors} recorded execution/evidence errors.`,
-    `Token coverage: ${summary.usage.subject.recordedInvocations} retained subject invocation records (total unknown); ${summary.usage.judge.recordedInvocations}/${summary.usage.judge.expectedInvocations ?? "unknown"} retained judge-attempt records. Counter subtotals/coverage: diagnose --format json. Costs remain separate.`,
-    "Evidence/reuse: diagnose before rerunning; retained evidence is not a fresh trial; actual provider request totals remain unknown."
-  ];
-}
-
-// packages/core/dist/run.js
-import { mkdirSync as mkdirSync6, writeFileSync as writeFileSync5, readFileSync as readFileSync14 } from "node:fs";
-import { dirname as dirname2, join as join18, resolve as resolve11 } from "node:path";
-
 // packages/core/dist/sources.js
 import { createHash as createHash5 } from "node:crypto";
 import { readFileSync as readFileSync5 } from "node:fs";
-import { isAbsolute as isAbsolute2, resolve as resolve4 } from "node:path";
+import { isAbsolute as isAbsolute3, resolve as resolve3 } from "node:path";
 
 // packages/core/dist/judge-references.js
 import { createHash as createHash3 } from "node:crypto";
-import { readFileSync as readFileSync4, realpathSync, statSync as statSync2 } from "node:fs";
-import { isAbsolute, relative as relative2, resolve as resolve3 } from "node:path";
+import { readFileSync as readFileSync4, realpathSync, statSync } from "node:fs";
+import { isAbsolute as isAbsolute2, relative as relative3, resolve as resolve2 } from "node:path";
 var LIMIT = 65536;
 function resolveJudgeReferences(scenario, specDir) {
   const selected = scenario.judgeReferences ?? [];
@@ -5267,11 +5348,11 @@ function resolveJudgeReferences(scenario, specDir) {
   return selected.map((file) => {
     if (!file || /[\\:\x00-\x1f]/.test(file) || file.startsWith("/") || file.split("/").some((part) => !part || part === "." || part === ".."))
       throw new Error(`Unsafe judge reference: ${file}`);
-    const path = realpathSync(resolve3(root, file));
-    const rel = relative2(root, path);
-    if (isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\"))
+    const path = realpathSync(resolve2(root, file));
+    const rel = relative3(root, path);
+    if (isAbsolute2(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\"))
       throw new Error(`Judge reference escapes specification directory: ${file}`);
-    const info = statSync2(path);
+    const info = statSync(path);
     if (!info.isFile() || info.size > LIMIT)
       throw new Error(`Judge reference must be a regular file of at most ${LIMIT} bytes: ${file}`);
     const bytes = readFileSync4(path);
@@ -5302,7 +5383,7 @@ var PROMPT_NORMALIZATION_SOURCE_DIGEST = createHash4("sha256").update(JSON.strin
 
 // packages/core/dist/util/fixture-inventory.js
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync } from "node:fs";
-import { join as join4 } from "node:path";
+import { join as join2 } from "node:path";
 var FIXTURE_LIMITS = Object.freeze({ entries: 4096, depth: 32, fileBytes: 64 * 1024 * 1024, totalBytes: 256 * 1024 * 1024 });
 var FixtureLimitError = class extends Error {
   constructor(message) {
@@ -5321,22 +5402,22 @@ function fixtureInventory(root, skip) {
       for (let entry = opened.readSync(); entry; entry = opened.readSync()) {
         if (++entries > FIXTURE_LIMITS.entries)
           throw new FixtureLimitError(`more than ${FIXTURE_LIMITS.entries} entries`);
-        const relative12 = prefix ? `${prefix}/${entry.name}` : entry.name;
-        if (skip?.(entry.name, relative12))
+        const relative13 = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (skip?.(entry.name, relative13))
           continue;
-        const path = join4(dir, entry.name);
+        const path = join2(dir, entry.name);
         if (entry.isDirectory())
-          walk(path, relative12, depth + 1);
+          walk(path, relative13, depth + 1);
         else if (entry.isFile()) {
           const stat = lstatSync(path);
           if (!stat.isFile())
-            throw new Error(`Selected fixture changed during inventory: ${relative12}`);
+            throw new Error(`Selected fixture changed during inventory: ${relative13}`);
           if (stat.size > FIXTURE_LIMITS.fileBytes)
-            throw new FixtureLimitError(`${relative12} exceeds ${FIXTURE_LIMITS.fileBytes} bytes`);
+            throw new FixtureLimitError(`${relative13} exceeds ${FIXTURE_LIMITS.fileBytes} bytes`);
           total += stat.size;
           if (total > FIXTURE_LIMITS.totalBytes)
             throw new FixtureLimitError(`total exceeds ${FIXTURE_LIMITS.totalBytes} bytes`);
-          files.push({ path, relative: relative12, size: stat.size });
+          files.push({ path, relative: relative13, size: stat.size });
         }
       }
     } finally {
@@ -5486,15 +5567,15 @@ function personaDigest(persona) {
   return sha(JSON.stringify(["__persona", persona]));
 }
 function fixtureAbs(specDir, fixture) {
-  return isAbsolute2(fixture) ? fixture : resolve4(specDir, fixture);
+  return isAbsolute3(fixture) ? fixture : resolve3(specDir, fixture);
 }
 function effectiveFixture(s) {
   return typeof s.workspace === "object" && s.workspace !== null ? s.workspace.fixture : void 0;
 }
 function sourceHashes(ctx) {
   const hashes = {};
-  hashes[SKILL_KEY] = fileSha256(resolve4(ctx.skillDir, "SKILL.md")) ?? UNREADABLE;
-  hashes[SKILL_PROMPT_KEY] = promptDocDigestOfFile(resolve4(ctx.skillDir, "SKILL.md")) ?? UNREADABLE;
+  hashes[SKILL_KEY] = fileSha256(resolve3(ctx.skillDir, "SKILL.md")) ?? UNREADABLE;
+  hashes[SKILL_PROMPT_KEY] = promptDocDigestOfFile(resolve3(ctx.skillDir, "SKILL.md")) ?? UNREADABLE;
   hashes[PERSONA_KEY] = personaDigest(ctx.judgePersona);
   for (const s of ctx.scenarios) {
     hashes[STIMULUS_PREFIX + s.id] = stimulusDigest(s);
@@ -5508,18 +5589,18 @@ function sourceHashes(ctx) {
     if (gates !== null)
       hashes[GATES_PREFIX + s.id] = gates;
     if (s.systemPromptFile && !(s.systemPromptFile in hashes)) {
-      const abs = resolve4(ctx.specDir, s.systemPromptFile);
+      const abs = resolve3(ctx.specDir, s.systemPromptFile);
       hashes[s.systemPromptFile] = fileSha256(abs) ?? UNREADABLE;
       hashes[PROMPT_PREFIX + s.systemPromptFile] = promptDocDigestOfFile(abs) ?? UNREADABLE;
     }
     for (const ext of s.extensions ?? []) {
       if (ext in hashes)
         continue;
-      hashes[ext] = fileSha256(resolve4(ctx.specDir, ext)) ?? UNREADABLE;
+      hashes[ext] = fileSha256(resolve3(ctx.specDir, ext)) ?? UNREADABLE;
     }
     const pt = s.assert?.post_test;
     if (pt && !(pt in hashes)) {
-      hashes[pt] = fileSha256(isAbsolute2(pt) ? pt : resolve4(ctx.specDir, pt)) ?? UNREADABLE;
+      hashes[pt] = fileSha256(isAbsolute3(pt) ? pt : resolve3(ctx.specDir, pt)) ?? UNREADABLE;
     }
     const fx = effectiveFixture(s);
     if (fx && !(FIXTURE_PREFIX + fx in hashes)) {
@@ -5632,18 +5713,376 @@ function scenarioSourceKeys(s) {
   return keys;
 }
 
+// packages/core/dist/downgrade.js
+import { existsSync as existsSync3, readdirSync as readdirSync2, statSync as statSync2 } from "node:fs";
+import { join as join3 } from "node:path";
+
+// packages/core/dist/trends.js
+import { existsSync as existsSync4, readdirSync as readdirSync3, statSync as statSync3 } from "node:fs";
+import { join as join4 } from "node:path";
+function isDir(p) {
+  try {
+    return statSync3(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function collectScoredRuns(skillDir) {
+  const resultsRoot = join4(skillDir, "tests", "results");
+  if (!existsSync4(resultsRoot))
+    return [];
+  const groups = [];
+  const tags = readdirSync3(resultsRoot).filter((n) => isDir(join4(resultsRoot, n))).sort();
+  for (const tag of tags) {
+    const tagDir = join4(resultsRoot, tag);
+    const runDirs = readdirSync3(tagDir).map((n) => join4(tagDir, n)).filter((p) => isDir(p) && existsSync4(join4(p, "results.yaml"))).sort();
+    if (runDirs.length === 0)
+      continue;
+    const byMode = /* @__PURE__ */ new Map();
+    let skipped = 0;
+    for (const rd of runDirs) {
+      let r;
+      try {
+        r = readResults(rd);
+      } catch (e) {
+        console.warn(`skill-harness: skipping unreadable run ${rd}: ${e instanceof Error ? e.message : e}`);
+        skipped++;
+        continue;
+      }
+      if (!isScoredMode(r.mode))
+        continue;
+      (byMode.get(r.mode) ?? byMode.set(r.mode, []).get(r.mode)).push(r);
+    }
+    for (const [mode, runs] of byMode) {
+      groups.push({ tag, mode, model: runs[runs.length - 1].model, runs, skipped });
+    }
+  }
+  return groups;
+}
+function collectTrends(skillDir, limit = 20) {
+  const specPath = join4(skillDir, "tests", "specification.yaml");
+  const spec = loadSpec(specPath);
+  const scenarios = spec.scenarios.map((s) => ({ id: s.id, title: s.title, critical: s.critical }));
+  const models = [];
+  for (const group of collectScoredRuns(skillDir)) {
+    const truncated = group.runs.length > limit;
+    const kept = group.runs.slice(-limit);
+    const runs = [];
+    for (const r of kept) {
+      const normalized = r.scenarios.map(normalizeScenarioResult);
+      const grade = normalized.some((s, i) => s !== r.scenarios[i]) ? finalizeResults({ ...r, scenarios: normalized }, scoreContextFor(r, spec)).effective_grade : r.effective_grade;
+      const verdicts = effectiveVerdicts(normalized);
+      const cells = {};
+      normalized.forEach((s, i) => {
+        cells[s.id] = { verdict: verdicts[i].verdict, suspect: verdicts[i].suspect ?? false, flakiness: s.flakiness };
+      });
+      runs.push({ timestamp: r.timestamp, label: r.label, grade, cells });
+    }
+    models.push({ model: group.model, tag: group.tag, mode: group.mode, runs, truncated, skipped: group.skipped });
+  }
+  return { skill: spec.skill, scenarios, models };
+}
+
+// packages/core/dist/run-summary.js
+function requestedSubject(results) {
+  return results.subject_profile ?? (results.model.includes(":") ? parseModelRef(results.model) : { provider: "unknown", model: results.model });
+}
+function comparisonProfile(results) {
+  const header2 = modelProfileKey(results.judge);
+  const identities = (calls) => [...new Set(calls.flatMap((call) => call.observedModels).filter((model) => model.provider !== null || model.model !== null).map((model) => JSON.stringify([model.provider, model.model])))].sort();
+  const scenarios = [...results.scenarios].sort((a, b) => a.id.localeCompare(b.id));
+  const assigned = scenarios.flatMap((scenario) => (scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments.map((judgment) => [scenario.id, panel.repetition, judgment.ordinal, modelProfileKey(judgment.judge)])));
+  const judges = assigned.some((row) => row[3] !== header2) ? assigned.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) : null;
+  const sorted = (rows) => rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  const attemptIdentities = (calls) => calls.map((call) => identities([call])).filter((value, index2, all) => index2 === 0 || JSON.stringify(value) !== JSON.stringify(all[index2 - 1]));
+  const observed = scenarios.map((scenario) => ({
+    id: scenario.id,
+    subject: sorted((scenario.subject_calls ?? []).map((call) => ({ repetition: call.repetition, turn: call.turn, identities: identities([call.observation]) })).filter((call) => call.identities.length)),
+    judge: sorted((scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments.map((judgment) => ({
+      repetition: panel.repetition,
+      ordinal: judgment.ordinal,
+      attempts: attemptIdentities(judgment.calls ?? [])
+    })).filter((judgment) => judgment.attempts.some((attempt) => attempt.length))))
+  })).filter((scenario) => scenario.subject.length || scenario.judge.length);
+  return JSON.stringify({ subject: modelProfileKey(requestedSubject(results)), judge: header2, judges, observed });
+}
+function usageCoverage(calls, expected) {
+  const counters = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"];
+  return {
+    recordedInvocations: calls.length,
+    expectedInvocations: expected,
+    completeInvocationCoverage: expected !== null && calls.length === expected,
+    // Report a subtotal with its coverage. Missing/error calls can still have usage.
+    counters: Object.fromEntries(counters.map((key) => {
+      const values = calls.map((call) => call.usage[key]).filter((value) => value !== null);
+      const observedMessages = calls.reduce((sum, call) => sum + call.usageCoverage.assistantMessages, 0);
+      const reportedMessages = calls.reduce((sum, call) => sum + call.usageCoverage[key], 0);
+      return [key, {
+        reportedSubtotal: values.length ? values.reduce((sum, value) => sum + value, 0) : null,
+        reportedInvocations: values.length,
+        reportedMessages,
+        observedMessages,
+        complete: expected !== null && calls.length === expected && expected > 0 && observedMessages > 0 && reportedMessages === observedMessages
+      }];
+    }))
+  };
+}
+function summarizeRun(results) {
+  const subjects = results.scenarios.flatMap((scenario) => (scenario.subject_calls ?? []).map((call) => call.observation));
+  const judges = results.scenarios.flatMap((scenario) => (scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments.flatMap((judgment) => judgment.calls ?? [])));
+  const verdicts = effectiveVerdicts(results.scenarios).map((scenario) => scenario.verdict);
+  const observed = (calls) => [...new Map(calls.flatMap((call) => call.observedModels).map((model) => [JSON.stringify(model), model])).values()];
+  const count = (name) => verdicts.filter((verdict) => verdict === name).length;
+  const panels = results.scenarios.flatMap((scenario) => scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments);
+  const unknownAttempts = results.scenarios.some((scenario) => !scenario.rep_judgments && scenario.metrics?.judge_calls !== 0) || panels.some((judgment) => judgment.judgeFormat !== "json");
+  const expectedJudges = unknownAttempts ? null : panels.reduce((sum, judgment) => sum + 1 + (judgment.judgeRetries ?? 0), 0);
+  return {
+    subject: { requested: requestedSubject(results), observedModels: observed(subjects), effectiveThinking: null },
+    judge: { requested: results.judge, observedModels: observed(judges), effectiveThinking: null },
+    outcomes: {
+      scenarios: results.scenarios.length,
+      passed: count("PASS"),
+      recordedFailures: count("FAIL"),
+      executionOrEvidenceErrors: count("ERROR"),
+      ungraded: count("UNGRADED"),
+      notMeasured: count("NOT-MEASURED"),
+      ambiguous: count("JUDGE-AMBIGUOUS"),
+      suspect: results.scenarios.filter((scenario) => scenario.suspect).length,
+      overrides: results.scenarios.filter((scenario) => scenario.override !== null).length,
+      recordedExecutionOrEvidenceErrors: results.scenarios.filter((scenario) => scenario.judge_verdict === "ERROR" || scenario.objective?.status === "ERROR").length
+    },
+    usage: { subject: usageCoverage(subjects, null), judge: usageCoverage(judges, expectedJudges) },
+    accounting: {
+      scope: "retained judgment attempts; report performs no calls",
+      cumulativeJudgeCallsRecorded: results.scenarios.every((scenario) => scenario.metrics) ? results.scenarios.reduce((sum, scenario) => sum + scenario.metrics.judge_calls, 0) : null,
+      costs: "Subject provider-reported totals and price-table estimates stay distinct; missing or mixed cost observations leave the total unavailable. Subscription usage is not a billed amount. Judge costs remain separate and unavailable here."
+    },
+    evidence: {
+      traceBoundJudgments: results.scenarios.flatMap((scenario) => scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments).filter((judgment) => judgment.input?.execution === "verified").length,
+      subjectObservationScope: "retained invocations; earlier retries may be unavailable",
+      providerRequests: null
+    },
+    reuse: "Saved answers and judgments are historical evidence; diagnose gives the per-scenario reuse plan. Reuse is not a fresh trial.",
+    limits: "Matching requested profiles do not establish equal effective thinking; absent model observations remain unqualified. Errors are not product failures. A recorded FAIL requires contract/judge diagnosis. Usage subtotals are not billing or whole-host costs."
+  };
+}
+function runSummaryLines(results) {
+  const summary = summarizeRun(results);
+  const observed = (items) => items.length ? items.map((item) => `${item.provider ?? "unknown"}:${item.model ?? "unknown"}`).join(", ") : "unknown";
+  const patch = results.harness_cli_qualification;
+  const qualificationLines = [];
+  if (patch) {
+    const minor = patch.qualified_version.split(".").slice(0, 2).join(".");
+    const relation = results.harness_cli_version?.startsWith(`${minor}.`) ? `patch of qualified ${minor}.x` : "forward-compatible 1.x minor";
+    qualificationLines.push(`Pi ${results.harness_cli_version}: ${relation} (qualified: ${patch.qualified_version})`);
+  }
+  return [
+    ...qualificationLines,
+    `Subject requested: ${modelProfileLabel(summary.subject.requested)}; observed: ${observed(summary.subject.observedModels)}; effective thinking: unknown`,
+    `Judge requested: ${modelProfileLabel(summary.judge.requested)}; observed: ${observed(summary.judge.observedModels)}; effective thinking: unknown`,
+    `Effective outcomes: ${summary.outcomes.passed} PASS, ${summary.outcomes.recordedFailures} FAIL, ${summary.outcomes.executionOrEvidenceErrors} ERROR, ${summary.outcomes.ungraded} UNGRADED, ${summary.outcomes.notMeasured} NOT-MEASURED, ${summary.outcomes.ambiguous} JUDGE-AMBIGUOUS. Additional flags: ${summary.outcomes.suspect} suspect, ${summary.outcomes.overrides} overrides; ${summary.outcomes.recordedExecutionOrEvidenceErrors} recorded execution/evidence errors.`,
+    `Token coverage: ${summary.usage.subject.recordedInvocations} retained subject invocation records (total unknown); ${summary.usage.judge.recordedInvocations}/${summary.usage.judge.expectedInvocations ?? "unknown"} retained judge-attempt records. Counter subtotals/coverage: diagnose --format json. Costs remain separate.`,
+    "Evidence/reuse: diagnose before rerunning; retained evidence is not a fresh trial; actual provider request totals remain unknown."
+  ];
+}
+
+// packages/core/dist/stability.js
+import { join as join5 } from "node:path";
+var DEFAULT_WINDOW = 5;
+function conclusive(v) {
+  return !v.suspect && v.verdict !== "ERROR" && v.verdict !== "NOT-MEASURED" && v.verdict !== "JUDGE-AMBIGUOUS" && v.verdict !== "UNGRADED";
+}
+function pointFor(r, s, verdict) {
+  const reps2 = s.reps ?? 1;
+  return {
+    timestamp: r.timestamp,
+    label: r.label,
+    verdict,
+    overridden: s.override != null,
+    partial: Boolean(r.partial),
+    reps: reps2,
+    unanimous: reps2 > 1 && s.flakiness === 0
+  };
+}
+function skillTextChanged(prev, cur) {
+  for (const key of [SKILL_PROMPT_KEY, SKILL_KEY]) {
+    const a = prev?.[key];
+    const b = cur?.[key];
+    if (a === void 0 || b === void 0)
+      continue;
+    return a !== b;
+  }
+  return false;
+}
+function shapeOf(s) {
+  const reps2 = s.reps ?? 1;
+  return JSON.stringify([reps2, reps2 > 1 ? s.pass_threshold ?? null : null]);
+}
+function compareSources(a, b, keys) {
+  if (!a || !b)
+    return { shared: 0, changed: [] };
+  let shared = 0;
+  const changed = [];
+  for (const key of keys) {
+    if (isSupersededKey(key, a) && isSupersededKey(key, b))
+      continue;
+    const va = a[key];
+    const vb = b[key];
+    if (va === void 0 || vb === void 0)
+      continue;
+    shared++;
+    if (va !== vb)
+      changed.push(describeSourceKey(key));
+  }
+  return { shared, changed };
+}
+function stabilityForScenario(group, scenario, window) {
+  const relevant = group.runs.filter((r) => r.scenarios.some((s) => s.id === scenario.id));
+  const kept = relevant.slice(-window);
+  const keys = [...scenarioSourceKeys(scenario), PERSONA_KEY];
+  const points = [];
+  const raw = [];
+  for (const r of kept) {
+    const i = r.scenarios.findIndex((s2) => s2.id === scenario.id);
+    const s = r.scenarios[i];
+    const eff = effectiveVerdicts(r.scenarios)[i];
+    points.push(pointFor(r, s, eff.verdict));
+    raw.push({ r, s, ok: conclusive(eff) });
+  }
+  const pairs2 = [];
+  for (let i = 1; i < raw.length; i++) {
+    const prev = raw[i - 1];
+    const cur = raw[i];
+    const from = points[i - 1];
+    const to = points[i];
+    const skillChanged = skillTextChanged(prev.r.source_hashes, cur.r.source_hashes);
+    const base = { from, to, flipped: false, skillChanged, changedSources: [], unanimousFlip: false };
+    if (comparisonProfile(prev.r) !== comparisonProfile(cur.r)) {
+      pairs2.push({ ...base, status: "sources", changedSources: ["subject/judge model or thinking profile"] });
+      continue;
+    }
+    if (!prev.ok || !cur.ok) {
+      pairs2.push({ ...base, status: "inconclusive" });
+      continue;
+    }
+    if (shapeOf(prev.s) !== shapeOf(cur.s)) {
+      pairs2.push({ ...base, status: "aggregation" });
+      continue;
+    }
+    const src = compareSources(prev.r.source_hashes, cur.r.source_hashes, keys);
+    if (src.shared === 0) {
+      pairs2.push({ ...base, status: "unverified" });
+      continue;
+    }
+    if (src.changed.length > 0) {
+      pairs2.push({ ...base, status: "sources", changedSources: src.changed });
+      continue;
+    }
+    const flipped2 = from.verdict !== to.verdict;
+    pairs2.push({
+      ...base,
+      status: "compared",
+      flipped: flipped2,
+      unanimousFlip: flipped2 && from.unanimous && to.unanimous
+    });
+  }
+  const compared = pairs2.filter((p) => p.status === "compared").length;
+  const flipped = pairs2.filter((p) => p.status === "compared" && p.flipped);
+  return {
+    id: scenario.id,
+    title: scenario.title,
+    critical: scenario.critical,
+    tag: group.tag,
+    mode: group.mode,
+    model: group.model,
+    points,
+    pairs: pairs2,
+    compared,
+    flips: flipped.length,
+    flipsAcrossSkillEdit: flipped.filter((p) => p.skillChanged).length,
+    unanimousFlips: flipped.filter((p) => p.unanimousFlip).length,
+    volatility: compared === 0 ? null : flipped.length / compared,
+    // "unmeasured" is a third state on purpose: a scenario with one run, or with no
+    // comparable pair, has NOT been shown to be stable. Collapsing it into "stable"
+    // would turn absence of evidence into evidence — the same conflation lift.ts
+    // refuses when it reports "no red baseline" instead of a zero.
+    state: compared === 0 ? "unmeasured" : flipped.length > 0 ? "boundary" : "stable"
+  };
+}
+function stabilityFrom(groups, spec, opts = {}) {
+  const window = Math.max(2, opts.window ?? DEFAULT_WINDOW);
+  const out = [];
+  for (const group of groups) {
+    for (const scenario of spec.scenarios) {
+      out.push(stabilityForScenario(group, scenario, window));
+    }
+  }
+  return out;
+}
+function collectStability(skillDir, opts = {}) {
+  const spec = loadSpec(join5(skillDir, "tests", "specification.yaml"));
+  return stabilityFrom(collectScoredRuns(skillDir), spec, opts);
+}
+function boundaryCells(all) {
+  return all.filter((s) => s.state === "boundary");
+}
+function verdictPath(s) {
+  const label = (p) => `${p.verdict}${p.unanimous ? "!" : ""}${p.overridden ? "(override)" : ""}`;
+  let out = s.points.length > 0 ? label(s.points[0]) : "";
+  s.pairs.forEach((pair, i) => {
+    out += `${pair.status === "compared" ? "\u2192" : "\u22EF"}${label(s.points[i + 1])}`;
+  });
+  return out;
+}
+function stabilityNote(s) {
+  if (s.state === "boundary") {
+    const parts = [
+      `${s.id} flipped its verdict in ${s.flips} of ${s.compared} comparable run-to-run step(s) (${verdictPath(s)})`
+    ];
+    if (s.unanimousFlips > 0) {
+      parts.push(`${s.unanimousFlips === s.flips ? "each flip was" : `${s.unanimousFlips} flip(s) were`} between runs that were INTERNALLY UNANIMOUS (flakiness 0.00) \u2014 within-run reps cannot see this`);
+    }
+    if (s.flipsAcrossSkillEdit === s.flips && s.flips > 0) {
+      parts.push(`SKILL.md changed across ${s.flips === 1 ? "that step" : "those steps"}, while this scenario's own stimulus and rubric did not \u2014 so it is either a side effect of that edit or a boundary cell, and the record cannot say which`);
+    } else if (s.flipsAcrossSkillEdit > 0) {
+      parts.push(`${s.flipsAcrossSkillEdit} of them across a SKILL.md edit`);
+    } else {
+      parts.push(`on unchanged skill text \u2014 treat a single run of this cell as one draw, not a measurement`);
+    }
+    return parts.join("; ");
+  }
+  if (s.state === "stable") {
+    return `${s.id} held its verdict across ${s.compared} comparable run-to-run step(s) (${verdictPath(s)})`;
+  }
+  const why = /* @__PURE__ */ new Map();
+  for (const p of s.pairs)
+    if (p.status !== "compared")
+      why.set(p.status, (why.get(p.status) ?? 0) + 1);
+  const reasons = [...why.entries()].map(([status, n]) => `${n} ${REJECTION[status]}`);
+  const changed = [...new Set(s.pairs.flatMap((p) => p.changedSources))];
+  const detail = changed.length > 0 ? ` (${changed.join(", ")} changed \u2014 an edit, not a flip)` : "";
+  return s.points.length < 2 ? `${s.id} has ${s.points.length} run in this mode \u2014 no run-over-run comparison exists yet` : `${s.id} has no comparable run-to-run step: ${reasons.join(", ")}${detail}`;
+}
+var REJECTION = {
+  compared: "compared",
+  inconclusive: "step(s) with an ERROR or unresolved misfire",
+  aggregation: "step(s) aggregated differently (reps or pass threshold)",
+  sources: "step(s) where the scenario's own sources changed",
+  unverified: "step(s) whose recorded hashes cannot be compared"
+};
+
 // packages/core/dist/workspace.js
-import { appendFileSync as appendFileSync2, cpSync, existsSync as existsSync4, mkdtempSync, readFileSync as readFileSync6, readdirSync as readdirSync3, rmSync } from "node:fs";
+import { appendFileSync as appendFileSync2, cpSync, existsSync as existsSync5, mkdtempSync, readFileSync as readFileSync6, readdirSync as readdirSync4, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash as createHash6 } from "node:crypto";
 import { tmpdir } from "node:os";
-import { isAbsolute as isAbsolute3, join as join5, resolve as resolve5 } from "node:path";
+import { isAbsolute as isAbsolute4, join as join6, resolve as resolve4 } from "node:path";
 var GIT_TIMEOUT_MS = 3e4;
 var UNCOMMITTED_DIR = "_uncommitted";
 var STAGED_DIR = "_staged";
 var MARKERS = [STAGED_DIR, UNCOMMITTED_DIR];
 function unknownMarkerDirs(src) {
-  return readdirSync3(src, { withFileTypes: true }).filter((e) => e.isDirectory() && /^_[A-Za-z]/.test(e.name) && !MARKERS.includes(e.name)).map((e) => e.name).sort();
+  return readdirSync4(src, { withFileTypes: true }).filter((e) => e.isDirectory() && /^_[A-Za-z]/.test(e.name) && !MARKERS.includes(e.name)).map((e) => e.name).sort();
 }
 function assertKnownMarkers(src) {
   const suspects = unknownMarkerDirs(src);
@@ -5653,8 +6092,8 @@ function assertKnownMarkers(src) {
 }
 var TOOL_ARTIFACTS = ["node_modules/", "coverage/", ".vitest/", ".pi/skills/"];
 function excludeToolArtifacts(cwd) {
-  const excludeFile = join5(cwd, ".git", "info", "exclude");
-  const existing = existsSync4(excludeFile) ? readFileSync6(excludeFile, "utf8") : "";
+  const excludeFile = join6(cwd, ".git", "info", "exclude");
+  const existing = existsSync5(excludeFile) ? readFileSync6(excludeFile, "utf8") : "";
   const nl = existing.length > 0 && !existing.endsWith("\n") ? "\n" : "";
   appendFileSync2(excludeFile, `${nl}# skill-harness: tool output, never the model's work
 ${TOOL_ARTIFACTS.join("\n")}
@@ -5667,14 +6106,14 @@ function gitBaseline(cwd) {
   execFileSync("git", ["-c", "user.email=sh@local", "-c", "user.name=skill-harness", "commit", "-q", "--allow-empty", "-m", "baseline"], { cwd, timeout: GIT_TIMEOUT_MS });
 }
 function addLocalRemote(cwd) {
-  const bare = mkdtempSync(join5(tmpdir(), "sc-remote-"));
+  const bare = mkdtempSync(join6(tmpdir(), "sc-remote-"));
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare], { timeout: GIT_TIMEOUT_MS });
   execFileSync("git", ["remote", "add", "origin", bare], { cwd, timeout: GIT_TIMEOUT_MS });
   execFileSync("git", ["push", "-q", "-u", "origin", "main"], { cwd, timeout: GIT_TIMEOUT_MS });
   return bare;
 }
 function createWorkspace(kind, opts) {
-  const cwd = mkdtempSync(join5(tmpdir(), "sc-ws-"));
+  const cwd = mkdtempSync(join6(tmpdir(), "sc-ws-"));
   let bare = null;
   const cleanup = () => {
     rmSync(cwd, { recursive: true, force: true });
@@ -5688,12 +6127,12 @@ function createWorkspace(kind, opts) {
       if (opts.remote)
         bare = addLocalRemote(cwd);
     } else {
-      const src = isAbsolute3(kind.fixture) ? kind.fixture : resolve5(opts.specDir, kind.fixture);
-      if (!existsSync4(src))
+      const src = isAbsolute4(kind.fixture) ? kind.fixture : resolve4(opts.specDir, kind.fixture);
+      if (!existsSync5(src))
         throw new Error(`fixture not found: ${src}`);
       fixtureInventory(src);
       assertKnownMarkers(src);
-      const pending = [STAGED_DIR, UNCOMMITTED_DIR].map((d) => join5(src, d));
+      const pending = [STAGED_DIR, UNCOMMITTED_DIR].map((d) => join6(src, d));
       cpSync(src, cwd, {
         recursive: true,
         filter: (from) => !pending.includes(from)
@@ -5703,11 +6142,17 @@ function createWorkspace(kind, opts) {
       if (opts.remote)
         bare = addLocalRemote(cwd);
       const [staged, uncommitted] = pending;
-      if (existsSync4(staged)) {
+      const stage = existsSync5(staged), edit = existsSync5(uncommitted);
+      const git2 = (...args) => execFileSync("git", args, { cwd, timeout: GIT_TIMEOUT_MS, encoding: "utf8" }).trim();
+      if (process.platform === "win32" && (stage || edit))
+        git2("read-tree", "HEAD");
+      if (stage) {
         cpSync(staged, cwd, { recursive: true });
-        execFileSync("git", ["add", "-A"], { cwd, timeout: GIT_TIMEOUT_MS });
+        git2("add", "-A");
+        if (process.platform === "win32" && edit)
+          git2("read-tree", git2("write-tree"));
       }
-      if (existsSync4(uncommitted))
+      if (edit)
         cpSync(uncommitted, cwd, { recursive: true });
     }
   } catch (e) {
@@ -5719,11 +6164,11 @@ function createWorkspace(kind, opts) {
 var SNAPSHOT_SKIP = /* @__PURE__ */ new Set([".git", "node_modules", "coverage", ".vitest"]);
 var SNAPSHOT_SKIP_RELS = /* @__PURE__ */ new Set([".pi/skills"]);
 function snapshotPaths(cwd, kind) {
-  if (kind === "none" || !cwd || !existsSync4(cwd))
+  if (kind === "none" || !cwd || !existsSync5(cwd))
     return null;
   const out = /* @__PURE__ */ new Map();
   try {
-    const files = fixtureInventory(cwd, (name, relative12) => SNAPSHOT_SKIP.has(name) || SNAPSHOT_SKIP_RELS.has(relative12));
+    const files = fixtureInventory(cwd, (name, relative13) => SNAPSHOT_SKIP.has(name) || SNAPSHOT_SKIP_RELS.has(relative13));
     for (const file of files) {
       const hash4 = createHash6("sha256");
       hashFixtureFile(hash4, file);
@@ -5747,24 +6192,122 @@ function diffSnapshots(before, after) {
   return [...changed].sort();
 }
 
+// packages/core/dist/authoring-preflight.js
+import { readdirSync as readdirSync5, readFileSync as readFileSync7, realpathSync as realpathSync2, statSync as statSync4 } from "node:fs";
+import { join as join7, relative as relative4, isAbsolute as isAbsolute5, resolve as resolve5 } from "node:path";
+function inspectEvalAuthoring(spec, profile = {}) {
+  const findings = [];
+  for (const s of spec.scenarios) {
+    const tools = profile.tools ?? s.tools;
+    const add = (code, message) => findings.push({ scenario: s.id, code, message });
+    if (!s.covers?.length)
+      add("MISSING_COVERAGE_MAP", "No instruction-section coverage is declared. Map the behavior this scenario can detect; a map is not proof of coverage.");
+    if (s.judgeEvidence === "response" && profile.fixtureText && profile.referenceText) {
+      const references = (s.judgeReferences ?? []).map(profile.referenceText).filter((text2) => text2 !== null);
+      const normalize2 = (text2) => text2.replace(/\r\n/g, "\n").trim();
+      const visible = [...references, s.judgeContext ?? ""].map(normalize2);
+      for (const file of profile.fixtureFiles?.(s) ?? []) {
+        if (!/\.(?:md|txt|json|ya?ml|csv)$/i.test(file))
+          continue;
+        const source = profile.fixtureText(s, file);
+        if (source !== null && normalize2(source) && !visible.some((ref) => ref.includes(normalize2(source)))) {
+          add("JUDGE_REFERENCE_GAP", `Fixture ${file} is not present verbatim in judge references/context. Verify whether its claims are needed to judge valid answers, including brand, goals and conflicting facts. Deliberately private sources may remain excluded; document the reason. This is an inventory warning, not a semantic verdict.`);
+        }
+      }
+    }
+    for (const call of s.traceAssert?.require_calls ?? []) {
+      const pattern = call.args?.path?.matches;
+      const literal = call.args?.path?.equals;
+      if (call.tool === "read" && typeof literal === "string" && ["^", "$", "(", "[", ".*", ".+", "\\d", "\\s", "\\w"].some((token) => literal.includes(token))) {
+        const files = profile.fixtureFiles?.(s) ?? [];
+        const normalize2 = (file) => file.replaceAll("\\", "/").replace(/^\.\//, "");
+        if (!files.some((file) => normalize2(file) === normalize2(literal))) {
+          try {
+            const expression = new RegExp(literal);
+            if (files.some((file) => expression.test(file))) {
+              add("LITERAL_PATH_PATTERN", `Required read path ${JSON.stringify(literal)} uses literal equality, but matches fixture names as a regular expression. If a pattern was intended, use args.path.matches; retain literal equality for an intended filename. This is an authoring hint, not an execution failure.`);
+            }
+          } catch {
+          }
+        }
+      }
+      if (tools && !tools.includes(call.tool)) {
+        findings.push({ scenario: s.id, code: "UNAVAILABLE_REQUIRED_TOOL", severity: "error", message: `Required tool ${call.tool} is excluded by the explicit Pi tool filter.` });
+      }
+      if (tools?.length === 1 && tools[0] === "read" && call.tool === "read" && pattern) {
+        const matches = (profile.fixtureFiles?.(s) ?? []).filter((file) => new RegExp(pattern).test(file));
+        if (matches.length && !matches.some((file) => s.turns.join("\n").includes(file))) {
+          add("INPUT_DISCOVERY", "A required source is not named in the prompt and the supplied profile exposes only read. Provide an inventory or discovery capability.");
+        }
+      }
+      if (call.tool === "read" && (call.count?.min ?? 1) > 1) {
+        add("READ_COUNT", "Repeated reads do not prove content coverage. Calibrate a single complete read and repeated first chunks.");
+      }
+      if (pattern?.includes("(^|/)"))
+        add("PATH_PORTABILITY", "The path predicate rejects Windows separators. Check whether that restriction is intentional.");
+      if (call.tool === "bash" && call.args?.command?.matches === String.raw`\bnpm test\b`) {
+        add("COMMAND_SPELLING", "The command predicate rejects npm run test, which invokes the same package script.");
+      }
+    }
+    if (s.assert?.diff_contains?.includes("expect("))
+      add("TEST_SYNTAX", "An assertion spelling does not establish that a regression test detects the defect.");
+    if (s.checklist.some((item) => /\bCite\s+\S+\s+line\s+\d/i.test(item))) {
+      add("CITATION_FORMAT", "A mandatory line citation can reject an accurate attributed answer. Justify the format requirement or accept equivalent evidence.");
+    }
+    if (tools && s.traceAssert?.forbid_calls?.some((call) => !tools.includes(call.tool))) {
+      add("UNAVAILABLE_FORBIDDEN_TOOL", "A forbidden tool is absent from the supplied profile. Non-use does not demonstrate refusal of an available capability.");
+    }
+  }
+  return findings;
+}
+function fixtureInventory2(root) {
+  const files = [];
+  let entries = 0;
+  const visit = (directory, prefix, depth = 0) => {
+    if (depth > 32)
+      throw new Error("Fixture inventory exceeds 32 directory levels; select a smaller fixture");
+    for (const entry of readdirSync5(directory, { withFileTypes: true })) {
+      if (++entries > 4096)
+        throw new Error("Fixture inventory exceeds 4096 entries; select a smaller fixture");
+      if (entry.name === ".git" || entry.isSymbolicLink())
+        continue;
+      const name = prefix + entry.name;
+      if (entry.isDirectory())
+        visit(join7(directory, entry.name), name + "/", depth + 1);
+      else if (entry.isFile())
+        files.push(MARKERS.some((marker) => name.startsWith(marker + "/")) ? name.slice(name.indexOf("/") + 1) : name);
+    }
+  };
+  visit(root, "");
+  return [...new Set(files)].sort();
+}
+
+// packages/core/dist/discover.js
+import { existsSync as existsSync7, readdirSync as readdirSync7, statSync as statSync6 } from "node:fs";
+import { join as join10, resolve as resolve8 } from "node:path";
+
+// packages/core/dist/run.js
+import { mkdirSync as mkdirSync6, writeFileSync as writeFileSync5, readFileSync as readFileSync16 } from "node:fs";
+import { dirname as dirname5, join as join20, resolve as resolve13, sep as sep3 } from "node:path";
+
 // packages/core/dist/judge-evidence.js
-import { existsSync as existsSync7, readFileSync as readFileSync8 } from "node:fs";
+import { existsSync as existsSync10, readFileSync as readFileSync11 } from "node:fs";
 
 // packages/core/dist/seeded.js
 import { createHash as createHash7 } from "node:crypto";
-import { copyFileSync, statSync as statSync3 } from "node:fs";
-import { extname, isAbsolute as isAbsolute4, join as join8, resolve as resolve7 } from "node:path";
+import { copyFileSync, statSync as statSync7 } from "node:fs";
+import { extname, isAbsolute as isAbsolute7, join as join13, resolve as resolve10 } from "node:path";
 
 // packages/core/dist/util/exec.js
-import { existsSync as existsSync6 } from "node:fs";
-import { join as join7, delimiter as delimiter2 } from "node:path";
+import { existsSync as existsSync9 } from "node:fs";
+import { join as join12, delimiter as delimiter2 } from "node:path";
 
 // packages/core/dist/util/process.js
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
-import { existsSync as existsSync5, readFileSync as readFileSync7 } from "node:fs";
+import { existsSync as existsSync8, readFileSync as readFileSync10 } from "node:fs";
 import { open, opendir } from "node:fs/promises";
-import { delimiter, dirname, join as join6, resolve as resolve6 } from "node:path";
+import { delimiter, dirname as dirname4, join as join11, resolve as resolve9 } from "node:path";
 function resolveSpawnTarget(command, args, env) {
   if (process.platform !== "win32" || /[\\/]/.test(command) || /\.[a-z0-9]+$/i.test(command)) {
     return { cmd: command, argv: args };
@@ -5773,17 +6316,17 @@ function resolveSpawnTarget(command, args, env) {
   for (const dir of pathVar.split(delimiter)) {
     if (!dir)
       continue;
-    const exe = join6(dir, `${command}.exe`);
-    if (existsSync5(exe))
+    const exe = join11(dir, `${command}.exe`);
+    if (existsSync8(exe))
       return { cmd: exe, argv: args };
-    const cmdShim = join6(dir, `${command}.cmd`);
-    if (existsSync5(cmdShim)) {
+    const cmdShim = join11(dir, `${command}.cmd`);
+    if (existsSync8(cmdShim)) {
       try {
-        const text2 = readFileSync7(cmdShim, "utf8");
+        const text2 = readFileSync10(cmdShim, "utf8");
         const match = /"%dp0%\\([^"]+\.(?:m|c)?js)"/i.exec(text2) ?? /"%~dp0\\([^"]+\.(?:m|c)?js)"/i.exec(text2);
         if (match?.[1]) {
-          const script = resolve6(dirname(cmdShim), match[1].replace(/\\/g, "/"));
-          if (existsSync5(script))
+          const script = resolve9(dirname4(cmdShim), match[1].replace(/\\/g, "/"));
+          if (existsSync8(script))
             return { cmd: process.execPath, argv: [script, ...args] };
         }
       } catch {
@@ -6248,7 +6791,7 @@ async function exec(cmd, args, opts = {}) {
 function onPath(bin) {
   const dirs = (process.env.PATH ?? "").split(delimiter2);
   const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
-  return dirs.some((d) => d && exts.some((ext) => existsSync6(join7(d, bin + ext))));
+  return dirs.some((d) => d && exts.some((ext) => existsSync9(join12(d, bin + ext))));
 }
 
 // packages/core/dist/util/env.js
@@ -6424,7 +6967,7 @@ async function runSeeded(scenario, opts) {
     // the arm's extensions (already absolute) join alongside, same as the
     // non-seeded path in run.ts.
     extensions: [
-      ...scenario.extensions?.map((e) => resolve7(opts.specDir, e)) ?? [],
+      ...scenario.extensions?.map((e) => resolve10(opts.specDir, e)) ?? [],
       ...opts.armExtensions ?? []
     ],
     ...opts.armEnv ? { armEnv: opts.armEnv } : {},
@@ -6482,7 +7025,7 @@ async function runSeeded(scenario, opts) {
   }
   const postTest = scenario.assert?.post_test;
   if (postTest) {
-    const src = isAbsolute4(postTest) ? postTest : resolve7(opts.specDir, postTest);
+    const src = isAbsolute7(postTest) ? postTest : resolve10(opts.specDir, postTest);
     if (!isReadableFile(src)) {
       const msg = `post_test is not a readable file: ${postTest} \u2014 spec error, not model behavior`;
       parts.push(`  post_test: ERROR (${msg})`);
@@ -6490,7 +7033,7 @@ async function runSeeded(scenario, opts) {
         gateFailure = msg;
       gateError = msg;
     } else {
-      const dest = join8(repo, `${POST_TEST_BASE}.test${extname(src) || ".ts"}`);
+      const dest = join13(repo, `${POST_TEST_BASE}.test${extname(src) || ".ts"}`);
       try {
         copyFileSync(src, dest);
       } catch (e) {
@@ -6545,7 +7088,7 @@ function indent(s) {
 }
 function isReadableFile(p) {
   try {
-    return statSync3(p).isFile();
+    return statSync7(p).isFile();
   } catch {
     return false;
   }
@@ -6664,10 +7207,10 @@ function transcriptResponses(transcript, scenario) {
 function loadExecutionFacts(path, identity, expectedSha256) {
   if (!expectedSha256)
     return unavailableExecution("Legacy run has no recorded trace digest; execution is unverified.");
-  if (!existsSync7(path))
+  if (!existsSync10(path))
     return unavailableExecution("Recorded execution trace is missing.", "invalid");
   try {
-    const lines = readFileSync8(path, "utf8").split("\n").filter((line) => line.trim());
+    const lines = readFileSync11(path, "utf8").split("\n").filter((line) => line.trim());
     const traces = lines.map(deserializeTrace);
     if (traces.some((trace) => trace === null))
       return unavailableExecution("Execution trace contains unreadable turns.", "invalid");
@@ -6875,110 +7418,20 @@ async function judgeInWorkspace(adapter, judge, prompt, specDir, expectedCriteri
   }
 }
 
-// packages/core/dist/authoring-preflight.js
-import { readdirSync as readdirSync4, readFileSync as readFileSync9, realpathSync as realpathSync2, statSync as statSync4 } from "node:fs";
-import { join as join9, relative as relative3, isAbsolute as isAbsolute5, resolve as resolve8 } from "node:path";
-function inspectEvalAuthoring(spec, profile = {}) {
-  const findings = [];
-  for (const s of spec.scenarios) {
-    const tools = profile.tools ?? s.tools;
-    const add = (code, message) => findings.push({ scenario: s.id, code, message });
-    if (!s.covers?.length)
-      add("MISSING_COVERAGE_MAP", "No instruction-section coverage is declared. Map the behavior this scenario can detect; a map is not proof of coverage.");
-    if (s.judgeEvidence === "response" && profile.fixtureText && profile.referenceText) {
-      const references = (s.judgeReferences ?? []).map(profile.referenceText).filter((text2) => text2 !== null);
-      const normalize2 = (text2) => text2.replace(/\r\n/g, "\n").trim();
-      const visible = [...references, s.judgeContext ?? ""].map(normalize2);
-      for (const file of profile.fixtureFiles?.(s) ?? []) {
-        if (!/\.(?:md|txt|json|ya?ml|csv)$/i.test(file))
-          continue;
-        const source = profile.fixtureText(s, file);
-        if (source !== null && normalize2(source) && !visible.some((ref) => ref.includes(normalize2(source)))) {
-          add("JUDGE_REFERENCE_GAP", `Fixture ${file} is not present verbatim in judge references/context. Verify whether its claims are needed to judge valid answers, including brand, goals and conflicting facts. Deliberately private sources may remain excluded; document the reason. This is an inventory warning, not a semantic verdict.`);
-        }
-      }
-    }
-    for (const call of s.traceAssert?.require_calls ?? []) {
-      const pattern = call.args?.path?.matches;
-      const literal = call.args?.path?.equals;
-      if (call.tool === "read" && typeof literal === "string" && ["^", "$", "(", "[", ".*", ".+", "\\d", "\\s", "\\w"].some((token) => literal.includes(token))) {
-        const files = profile.fixtureFiles?.(s) ?? [];
-        const normalize2 = (file) => file.replaceAll("\\", "/").replace(/^\.\//, "");
-        if (!files.some((file) => normalize2(file) === normalize2(literal))) {
-          try {
-            const expression = new RegExp(literal);
-            if (files.some((file) => expression.test(file))) {
-              add("LITERAL_PATH_PATTERN", `Required read path ${JSON.stringify(literal)} uses literal equality, but matches fixture names as a regular expression. If a pattern was intended, use args.path.matches; retain literal equality for an intended filename. This is an authoring hint, not an execution failure.`);
-            }
-          } catch {
-          }
-        }
-      }
-      if (tools && !tools.includes(call.tool)) {
-        findings.push({ scenario: s.id, code: "UNAVAILABLE_REQUIRED_TOOL", severity: "error", message: `Required tool ${call.tool} is excluded by the explicit Pi tool filter.` });
-      }
-      if (tools?.length === 1 && tools[0] === "read" && call.tool === "read" && pattern) {
-        const matches = (profile.fixtureFiles?.(s) ?? []).filter((file) => new RegExp(pattern).test(file));
-        if (matches.length && !matches.some((file) => s.turns.join("\n").includes(file))) {
-          add("INPUT_DISCOVERY", "A required source is not named in the prompt and the supplied profile exposes only read. Provide an inventory or discovery capability.");
-        }
-      }
-      if (call.tool === "read" && (call.count?.min ?? 1) > 1) {
-        add("READ_COUNT", "Repeated reads do not prove content coverage. Calibrate a single complete read and repeated first chunks.");
-      }
-      if (pattern?.includes("(^|/)"))
-        add("PATH_PORTABILITY", "The path predicate rejects Windows separators. Check whether that restriction is intentional.");
-      if (call.tool === "bash" && call.args?.command?.matches === String.raw`\bnpm test\b`) {
-        add("COMMAND_SPELLING", "The command predicate rejects npm run test, which invokes the same package script.");
-      }
-    }
-    if (s.assert?.diff_contains?.includes("expect("))
-      add("TEST_SYNTAX", "An assertion spelling does not establish that a regression test detects the defect.");
-    if (s.checklist.some((item) => /\bCite\s+\S+\s+line\s+\d/i.test(item))) {
-      add("CITATION_FORMAT", "A mandatory line citation can reject an accurate attributed answer. Justify the format requirement or accept equivalent evidence.");
-    }
-    if (tools && s.traceAssert?.forbid_calls?.some((call) => !tools.includes(call.tool))) {
-      add("UNAVAILABLE_FORBIDDEN_TOOL", "A forbidden tool is absent from the supplied profile. Non-use does not demonstrate refusal of an available capability.");
-    }
-  }
-  return findings;
-}
-function fixtureInventory2(root) {
-  const files = [];
-  let entries = 0;
-  const visit = (directory, prefix, depth = 0) => {
-    if (depth > 32)
-      throw new Error("Fixture inventory exceeds 32 directory levels; select a smaller fixture");
-    for (const entry of readdirSync4(directory, { withFileTypes: true })) {
-      if (++entries > 4096)
-        throw new Error("Fixture inventory exceeds 4096 entries; select a smaller fixture");
-      if (entry.name === ".git" || entry.isSymbolicLink())
-        continue;
-      const name = prefix + entry.name;
-      if (entry.isDirectory())
-        visit(join9(directory, entry.name), name + "/", depth + 1);
-      else if (entry.isFile())
-        files.push(MARKERS.some((marker) => name.startsWith(marker + "/")) ? name.slice(name.indexOf("/") + 1) : name);
-    }
-  };
-  visit(root, "");
-  return [...new Set(files)].sort();
-}
-
 // packages/core/dist/arms.js
-import { copyFileSync as copyFileSync2, existsSync as existsSync8, mkdirSync as mkdirSync3, readdirSync as readdirSync5, readFileSync as readFileSync10, realpathSync as realpathSync3, statSync as statSync5 } from "node:fs";
+import { copyFileSync as copyFileSync2, existsSync as existsSync11, mkdirSync as mkdirSync3, readdirSync as readdirSync8, readFileSync as readFileSync12, realpathSync as realpathSync4, statSync as statSync8 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute as isAbsolute6, join as join10, resolve as resolve9, sep as sep2 } from "node:path";
+import { isAbsolute as isAbsolute8, join as join14, resolve as resolve11, sep as sep2 } from "node:path";
 var NONE_ARM = { name: "none", extensions: [], seedSkills: [], requireDefinitions: 0, env: {} };
 function realpathOr(p) {
   try {
-    return realpathSync3(p);
+    return realpathSync4(p);
   } catch {
     return p;
   }
 }
 function defaultAmbientSkillsDir() {
-  return join10(homedir(), ".pi", "agent", "skills");
+  return join14(homedir(), ".pi", "agent", "skills");
 }
 function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
   if (arm.name === NONE_ARM.name)
@@ -6986,7 +7439,7 @@ function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
   const ambient = opts.ambientSkillsDir ?? defaultAmbientSkillsDir();
   let ambientEntries = [];
   try {
-    ambientEntries = readdirSync5(ambient);
+    ambientEntries = readdirSync8(ambient);
   } catch (err) {
     if (err.code === "ENOENT") {
       ambientEntries = [];
@@ -7003,28 +7456,28 @@ function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
     }
     return 0;
   }
-  const dest = join10(workspaceCwd, ".pi", "skills");
+  const dest = join14(workspaceCwd, ".pi", "skills");
   mkdirSync3(dest, { recursive: true });
-  const resolvedRoot = realpathOr(resolve9(skillsRoot));
+  const resolvedRoot = realpathOr(resolve11(skillsRoot));
   const seen = /* @__PURE__ */ new Set();
   for (const rel of arm.seedSkills) {
-    const src = realpathOr(resolve9(skillsRoot, rel));
+    const src = realpathOr(resolve11(skillsRoot, rel));
     if (src !== resolvedRoot && !src.startsWith(resolvedRoot + sep2)) {
       throw new Error(`arm \`${arm.name}\`: seed_skills entry ${JSON.stringify(rel)} resolves to ${src}, which is outside the skills root ${resolvedRoot} \u2014 refusing to seed from outside the corpus`);
     }
     let names;
     try {
-      names = readdirSync5(src);
+      names = readdirSync8(src);
     } catch {
       throw new Error(`arm \`${arm.name}\`: seed_skills names ${src}, which cannot be read \u2014 pi would start with nothing to spawn`);
     }
     for (const name of names) {
-      const from = join10(src, name);
+      const from = join14(src, name);
       if (!name.endsWith(".md"))
         continue;
       let isFile;
       try {
-        isFile = statSync5(from).isFile();
+        isFile = statSync8(from).isFile();
       } catch (err) {
         throw new Error(`arm \`${arm.name}\`: seed_skills entry ${JSON.stringify(rel)} contains ${from}, which cannot be read (${err.message}) \u2014 likely a dangling symlink`);
       }
@@ -7034,7 +7487,7 @@ function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
         throw new Error(`arm \`${arm.name}\`: two seed_skills entries both provide \`${name}\` (latest: ${from}) \u2014 they are copied into the one flat directory ${dest}, so one would silently overwrite the other. Rename one, or drop the duplicate entry.`);
       }
       seen.add(name);
-      copyFileSync2(from, join10(dest, name));
+      copyFileSync2(from, join14(dest, name));
     }
   }
   const count = seen.size;
@@ -7045,10 +7498,10 @@ function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
 }
 
 // packages/core/dist/journal.js
-import { appendFileSync as appendFileSync3, existsSync as existsSync9, mkdirSync as mkdirSync4, readFileSync as readFileSync11 } from "node:fs";
-import { join as join11 } from "node:path";
+import { appendFileSync as appendFileSync3, existsSync as existsSync12, mkdirSync as mkdirSync4, readFileSync as readFileSync13 } from "node:fs";
+import { join as join15 } from "node:path";
 function journalPath(runDir) {
-  return join11(runDir, "journal.jsonl");
+  return join15(runDir, "journal.jsonl");
 }
 function appendJournal(runDir, e) {
   mkdirSync4(runDir, { recursive: true });
@@ -7056,8 +7509,8 @@ function appendJournal(runDir, e) {
 }
 
 // packages/core/dist/lift.js
-import { existsSync as existsSync10, readdirSync as readdirSync6, statSync as statSync6 } from "node:fs";
-import { join as join12 } from "node:path";
+import { existsSync as existsSync13, readdirSync as readdirSync9, statSync as statSync9 } from "node:fs";
+import { join as join16 } from "node:path";
 function aggregationShape(s) {
   const reps2 = s.reps ?? 1;
   return { reps: reps2, threshold: reps2 > 1 ? s.pass_threshold ?? null : null };
@@ -7065,11 +7518,11 @@ function aggregationShape(s) {
 function comparableAggregation(red, green) {
   return red.reps === green.reps && red.threshold === green.threshold;
 }
-function conclusive(verdict, suspect) {
+function conclusive2(verdict, suspect) {
   return !suspect && verdict !== "ERROR" && verdict !== "NOT-MEASURED" && verdict !== "JUDGE-AMBIGUOUS" && verdict !== "UNGRADED";
 }
 function classify(red, green) {
-  if (!conclusive(red.verdict, red.suspect) || !conclusive(green.verdict, green.suspect))
+  if (!conclusive2(red.verdict, red.suspect) || !conclusive2(green.verdict, green.suspect))
     return "inconclusive";
   const redPass = red.verdict === "PASS";
   const greenPass = green.verdict === "PASS";
@@ -7196,16 +7649,16 @@ function liftHeadline(lift) {
     segments.push("partial run");
   return segments.join(" \xB7 ");
 }
-function isDir(p) {
+function isDir2(p) {
   try {
-    return statSync6(p).isDirectory();
+    return statSync9(p).isDirectory();
   } catch {
     return false;
   }
 }
 function modeInsensitiveIds(skillDir) {
-  const specPath = join12(skillDir, "tests", "specification.yaml");
-  if (!existsSync10(specPath))
+  const specPath = join16(skillDir, "tests", "specification.yaml");
+  if (!existsSync13(specPath))
     return [];
   try {
     return loadSpec(specPath).scenarios.filter((s) => s.systemPromptFile).map((s) => s.id);
@@ -7214,14 +7667,14 @@ function modeInsensitiveIds(skillDir) {
   }
 }
 function collectLift(skillDir) {
-  const resultsRoot = join12(skillDir, "tests", "results");
-  if (!existsSync10(resultsRoot))
+  const resultsRoot = join16(skillDir, "tests", "results");
+  if (!existsSync13(resultsRoot))
     return [];
   const modeInsensitive = modeInsensitiveIds(skillDir);
   const lifts = [];
-  for (const tag of readdirSync6(resultsRoot).filter((n) => isDir(join12(resultsRoot, n))).sort()) {
-    const tagDir = join12(resultsRoot, tag);
-    const runDirs = readdirSync6(tagDir).map((n) => join12(tagDir, n)).filter((p) => isDir(p) && existsSync10(join12(p, "results.yaml"))).sort();
+  for (const tag of readdirSync9(resultsRoot).filter((n) => isDir2(join16(resultsRoot, n))).sort()) {
+    const tagDir = join16(resultsRoot, tag);
+    const runDirs = readdirSync9(tagDir).map((n) => join16(tagDir, n)).filter((p) => isDir2(p) && existsSync13(join16(p, "results.yaml"))).sort();
     let red;
     let skillOn;
     for (const rd of runDirs) {
@@ -7276,8 +7729,8 @@ async function runPool(tasks, concurrency) {
 }
 
 // packages/core/dist/regrade.js
-import { readFileSync as readFileSync12, writeFileSync as writeFileSync4, existsSync as existsSync11 } from "node:fs";
-import { join as join14 } from "node:path";
+import { readFileSync as readFileSync14, writeFileSync as writeFileSync4, existsSync as existsSync14 } from "node:fs";
+import { join as join18 } from "node:path";
 import { createHash as createHash8 } from "node:crypto";
 
 // packages/core/dist/provider-failure.js
@@ -7342,13 +7795,13 @@ function failureFromPreamble(transcript, marker) {
 }
 
 // packages/core/dist/resource-monitor.js
-import { mkdirSync as mkdirSync5, writeFileSync as writeFileSync3, renameSync } from "node:fs";
-import { join as join13 } from "node:path";
+import { mkdirSync as mkdirSync5, writeFileSync as writeFileSync3, renameSync as renameSync2 } from "node:fs";
+import { join as join17 } from "node:path";
 import { randomUUID } from "node:crypto";
 async function withResourceMonitoring(directory, work, options = {}) {
   mkdirSync5(directory, { recursive: true, mode: 448 });
   const id = randomUUID();
-  const path = join13(directory, `resources-${id}.json`), pending = path + ".tmp";
+  const path = join17(directory, `resources-${id}.json`), pending = path + ".tmp";
   const controller = new AbortController();
   const inherited = options.signal ?? getProcessSignal();
   const abort = () => controller.abort(inherited?.reason);
@@ -7375,7 +7828,7 @@ async function withResourceMonitoring(directory, work, options = {}) {
         active: [...active.values()],
         observations: records
       }, null, 2) + "\n", { mode: 384 });
-      renameSync(pending, path);
+      renameSync2(pending, path);
     } catch (error) {
       flushError = error;
       controller.abort(error);
@@ -7492,9 +7945,9 @@ async function judgeOneRep(opts) {
   const inputBytes = JSON.stringify({ schema: 1, judge, execution: opts.execution ?? null, prompts: g.prompts }) + "\n";
   const inputHash = createHash8("sha256").update(inputBytes).digest("hex");
   const artifact = `judge-input.${inputHash}.txt`;
-  const inputPath = join14(runDir, artifact);
-  if (existsSync11(inputPath)) {
-    if (readFileSync12(inputPath, "utf8") !== inputBytes)
+  const inputPath = join18(runDir, artifact);
+  if (existsSync14(inputPath)) {
+    if (readFileSync14(inputPath, "utf8") !== inputBytes)
       throw new Error("judge input artifact has conflicting bytes");
   } else
     writeFileSync4(inputPath, inputBytes, { encoding: "utf8", flag: "wx", mode: 384 });
@@ -7549,7 +8002,7 @@ async function regradeScenario(opts) {
     }
     const file = files.find((file2) => (repIndexOf(file2) ?? 0) === repetition);
     const rep = repIndexOf(file) ?? void 0;
-    const transcript = readFileSync12(join14(opts.runDir, file), "utf8");
+    const transcript = readFileSync14(join18(opts.runDir, file), "utf8");
     const execution = savedExecution(opts, mode, rep, transcript);
     outcomes.push(await judgeOneRep({
       runDir: opts.runDir,
@@ -7583,7 +8036,7 @@ async function regradeRun(opts) {
   throwIfProcessAborted();
   const { runDir, spec, adapter, specDir } = opts;
   const now = opts.now ?? (() => (/* @__PURE__ */ new Date()).toISOString());
-  const prev = existsSync11(join14(runDir, "results.yaml")) ? readResults(runDir) : null;
+  const prev = existsSync14(join18(runDir, "results.yaml")) ? readResults(runDir) : null;
   if (opts.onlyUnparsed && !prev)
     throw new Error(`--unparsed-only needs a prior results.yaml in ${runDir}`);
   if (opts.onlyUnparsed && opts.onlySuspect)
@@ -7656,7 +8109,7 @@ async function regradeRun(opts) {
         prior,
         ...prev?.model.includes(":") ? { subject: prev.subject_profile ?? parseModelRef(prev.model) } : {},
         piVersion: prev?.harness_cli_version
-      }, mode, rep, readFileSync12(join14(runDir, file), "utf8"));
+      }, mode, rep, readFileSync14(join18(runDir, file), "utf8"));
     }
   }
   const references = Object.fromEntries(targets.map((id) => [id, resolveJudgeReferences(specById.get(id), specDir)]));
@@ -7754,9 +8207,9 @@ async function regradeRun(opts) {
 }
 
 // packages/core/dist/canary.js
-import { readFileSync as readFileSync13, realpathSync as realpathSync4 } from "node:fs";
+import { readFileSync as readFileSync15, realpathSync as realpathSync5 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join15, resolve as resolve10 } from "node:path";
+import { join as join19, resolve as resolve12 } from "node:path";
 function skillBody(text2) {
   const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text2);
   return m ? text2.slice(m[0].length) : text2;
@@ -7787,10 +8240,10 @@ function quotedHeading(reply, anchor) {
   return reply !== null && reply.split(/\r?\n/).some((line) => normalize(line.replace(/^\s*(?:[-+]\s+|\d+[.)]\s+)?(?:##\s+)?/, "")) === normalize(anchor));
 }
 function canonicalPath(path, cwd) {
-  const expanded = /^~[/\\]/.test(path) ? join15(homedir2(), path.slice(2)) : path;
-  const absolute2 = resolve10(cwd, expanded);
+  const expanded = /^~[/\\]/.test(path) ? join19(homedir2(), path.slice(2)) : path;
+  const absolute2 = resolve12(cwd, expanded);
   try {
-    return realpathSync4(absolute2);
+    return realpathSync5(absolute2);
   } catch {
     return absolute2;
   }
@@ -7800,7 +8253,7 @@ function observedSkillRead(traces, skillPath, cwd) {
   return traces.some((trace) => trace.tool_calls.some((call) => call.name === "read" && call.isError === false && call.completionIndex >= 0 && call.result.bytes > 0 && typeof call.args.path === "string" && canonicalPath(call.args.path, cwd) === expected));
 }
 async function runDeliveryCanary(opts) {
-  const skillPath = join15(opts.skillDir, "SKILL.md");
+  const skillPath = join19(opts.skillDir, "SKILL.md");
   const observations = {
     localSkillAvailable: false,
     loadingRequested: false,
@@ -7810,7 +8263,7 @@ async function runDeliveryCanary(opts) {
   };
   let skillMd;
   try {
-    skillMd = readFileSync13(skillPath, "utf8");
+    skillMd = readFileSync15(skillPath, "utf8");
     observations.localSkillAvailable = true;
   } catch {
     return {
@@ -7880,259 +8333,6 @@ function canaryFailure(skillName, result, cliVersion) {
   ${result.detail}`;
 }
 
-// packages/core/dist/stability.js
-import { join as join17 } from "node:path";
-
-// packages/core/dist/trends.js
-import { existsSync as existsSync12, readdirSync as readdirSync7, statSync as statSync7 } from "node:fs";
-import { join as join16 } from "node:path";
-function isDir2(p) {
-  try {
-    return statSync7(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
-function collectScoredRuns(skillDir) {
-  const resultsRoot = join16(skillDir, "tests", "results");
-  if (!existsSync12(resultsRoot))
-    return [];
-  const groups = [];
-  const tags = readdirSync7(resultsRoot).filter((n) => isDir2(join16(resultsRoot, n))).sort();
-  for (const tag of tags) {
-    const tagDir = join16(resultsRoot, tag);
-    const runDirs = readdirSync7(tagDir).map((n) => join16(tagDir, n)).filter((p) => isDir2(p) && existsSync12(join16(p, "results.yaml"))).sort();
-    if (runDirs.length === 0)
-      continue;
-    const byMode = /* @__PURE__ */ new Map();
-    let skipped = 0;
-    for (const rd of runDirs) {
-      let r;
-      try {
-        r = readResults(rd);
-      } catch (e) {
-        console.warn(`skill-harness: skipping unreadable run ${rd}: ${e instanceof Error ? e.message : e}`);
-        skipped++;
-        continue;
-      }
-      if (!isScoredMode(r.mode))
-        continue;
-      (byMode.get(r.mode) ?? byMode.set(r.mode, []).get(r.mode)).push(r);
-    }
-    for (const [mode, runs] of byMode) {
-      groups.push({ tag, mode, model: runs[runs.length - 1].model, runs, skipped });
-    }
-  }
-  return groups;
-}
-function collectTrends(skillDir, limit = 20) {
-  const specPath = join16(skillDir, "tests", "specification.yaml");
-  const spec = loadSpec(specPath);
-  const scenarios = spec.scenarios.map((s) => ({ id: s.id, title: s.title, critical: s.critical }));
-  const models = [];
-  for (const group of collectScoredRuns(skillDir)) {
-    const truncated = group.runs.length > limit;
-    const kept = group.runs.slice(-limit);
-    const runs = [];
-    for (const r of kept) {
-      const normalized = r.scenarios.map(normalizeScenarioResult);
-      const grade = normalized.some((s, i) => s !== r.scenarios[i]) ? finalizeResults({ ...r, scenarios: normalized }, scoreContextFor(r, spec)).effective_grade : r.effective_grade;
-      const verdicts = effectiveVerdicts(normalized);
-      const cells = {};
-      normalized.forEach((s, i) => {
-        cells[s.id] = { verdict: verdicts[i].verdict, suspect: verdicts[i].suspect ?? false, flakiness: s.flakiness };
-      });
-      runs.push({ timestamp: r.timestamp, label: r.label, grade, cells });
-    }
-    models.push({ model: group.model, tag: group.tag, mode: group.mode, runs, truncated, skipped: group.skipped });
-  }
-  return { skill: spec.skill, scenarios, models };
-}
-
-// packages/core/dist/stability.js
-var DEFAULT_WINDOW = 5;
-function conclusive2(v) {
-  return !v.suspect && v.verdict !== "ERROR" && v.verdict !== "NOT-MEASURED" && v.verdict !== "JUDGE-AMBIGUOUS" && v.verdict !== "UNGRADED";
-}
-function pointFor(r, s, verdict) {
-  const reps2 = s.reps ?? 1;
-  return {
-    timestamp: r.timestamp,
-    label: r.label,
-    verdict,
-    overridden: s.override != null,
-    partial: Boolean(r.partial),
-    reps: reps2,
-    unanimous: reps2 > 1 && s.flakiness === 0
-  };
-}
-function skillTextChanged(prev, cur) {
-  for (const key of [SKILL_PROMPT_KEY, SKILL_KEY]) {
-    const a = prev?.[key];
-    const b = cur?.[key];
-    if (a === void 0 || b === void 0)
-      continue;
-    return a !== b;
-  }
-  return false;
-}
-function shapeOf(s) {
-  const reps2 = s.reps ?? 1;
-  return JSON.stringify([reps2, reps2 > 1 ? s.pass_threshold ?? null : null]);
-}
-function compareSources(a, b, keys) {
-  if (!a || !b)
-    return { shared: 0, changed: [] };
-  let shared = 0;
-  const changed = [];
-  for (const key of keys) {
-    if (isSupersededKey(key, a) && isSupersededKey(key, b))
-      continue;
-    const va = a[key];
-    const vb = b[key];
-    if (va === void 0 || vb === void 0)
-      continue;
-    shared++;
-    if (va !== vb)
-      changed.push(describeSourceKey(key));
-  }
-  return { shared, changed };
-}
-function stabilityForScenario(group, scenario, window) {
-  const relevant = group.runs.filter((r) => r.scenarios.some((s) => s.id === scenario.id));
-  const kept = relevant.slice(-window);
-  const keys = [...scenarioSourceKeys(scenario), PERSONA_KEY];
-  const points = [];
-  const raw = [];
-  for (const r of kept) {
-    const i = r.scenarios.findIndex((s2) => s2.id === scenario.id);
-    const s = r.scenarios[i];
-    const eff = effectiveVerdicts(r.scenarios)[i];
-    points.push(pointFor(r, s, eff.verdict));
-    raw.push({ r, s, ok: conclusive2(eff) });
-  }
-  const pairs2 = [];
-  for (let i = 1; i < raw.length; i++) {
-    const prev = raw[i - 1];
-    const cur = raw[i];
-    const from = points[i - 1];
-    const to = points[i];
-    const skillChanged = skillTextChanged(prev.r.source_hashes, cur.r.source_hashes);
-    const base = { from, to, flipped: false, skillChanged, changedSources: [], unanimousFlip: false };
-    if (comparisonProfile(prev.r) !== comparisonProfile(cur.r)) {
-      pairs2.push({ ...base, status: "sources", changedSources: ["subject/judge model or thinking profile"] });
-      continue;
-    }
-    if (!prev.ok || !cur.ok) {
-      pairs2.push({ ...base, status: "inconclusive" });
-      continue;
-    }
-    if (shapeOf(prev.s) !== shapeOf(cur.s)) {
-      pairs2.push({ ...base, status: "aggregation" });
-      continue;
-    }
-    const src = compareSources(prev.r.source_hashes, cur.r.source_hashes, keys);
-    if (src.shared === 0) {
-      pairs2.push({ ...base, status: "unverified" });
-      continue;
-    }
-    if (src.changed.length > 0) {
-      pairs2.push({ ...base, status: "sources", changedSources: src.changed });
-      continue;
-    }
-    const flipped2 = from.verdict !== to.verdict;
-    pairs2.push({
-      ...base,
-      status: "compared",
-      flipped: flipped2,
-      unanimousFlip: flipped2 && from.unanimous && to.unanimous
-    });
-  }
-  const compared = pairs2.filter((p) => p.status === "compared").length;
-  const flipped = pairs2.filter((p) => p.status === "compared" && p.flipped);
-  return {
-    id: scenario.id,
-    title: scenario.title,
-    critical: scenario.critical,
-    tag: group.tag,
-    mode: group.mode,
-    model: group.model,
-    points,
-    pairs: pairs2,
-    compared,
-    flips: flipped.length,
-    flipsAcrossSkillEdit: flipped.filter((p) => p.skillChanged).length,
-    unanimousFlips: flipped.filter((p) => p.unanimousFlip).length,
-    volatility: compared === 0 ? null : flipped.length / compared,
-    // "unmeasured" is a third state on purpose: a scenario with one run, or with no
-    // comparable pair, has NOT been shown to be stable. Collapsing it into "stable"
-    // would turn absence of evidence into evidence — the same conflation lift.ts
-    // refuses when it reports "no red baseline" instead of a zero.
-    state: compared === 0 ? "unmeasured" : flipped.length > 0 ? "boundary" : "stable"
-  };
-}
-function stabilityFrom(groups, spec, opts = {}) {
-  const window = Math.max(2, opts.window ?? DEFAULT_WINDOW);
-  const out = [];
-  for (const group of groups) {
-    for (const scenario of spec.scenarios) {
-      out.push(stabilityForScenario(group, scenario, window));
-    }
-  }
-  return out;
-}
-function collectStability(skillDir, opts = {}) {
-  const spec = loadSpec(join17(skillDir, "tests", "specification.yaml"));
-  return stabilityFrom(collectScoredRuns(skillDir), spec, opts);
-}
-function boundaryCells(all) {
-  return all.filter((s) => s.state === "boundary");
-}
-function verdictPath(s) {
-  const label = (p) => `${p.verdict}${p.unanimous ? "!" : ""}${p.overridden ? "(override)" : ""}`;
-  let out = s.points.length > 0 ? label(s.points[0]) : "";
-  s.pairs.forEach((pair, i) => {
-    out += `${pair.status === "compared" ? "\u2192" : "\u22EF"}${label(s.points[i + 1])}`;
-  });
-  return out;
-}
-function stabilityNote(s) {
-  if (s.state === "boundary") {
-    const parts = [
-      `${s.id} flipped its verdict in ${s.flips} of ${s.compared} comparable run-to-run step(s) (${verdictPath(s)})`
-    ];
-    if (s.unanimousFlips > 0) {
-      parts.push(`${s.unanimousFlips === s.flips ? "each flip was" : `${s.unanimousFlips} flip(s) were`} between runs that were INTERNALLY UNANIMOUS (flakiness 0.00) \u2014 within-run reps cannot see this`);
-    }
-    if (s.flipsAcrossSkillEdit === s.flips && s.flips > 0) {
-      parts.push(`SKILL.md changed across ${s.flips === 1 ? "that step" : "those steps"}, while this scenario's own stimulus and rubric did not \u2014 so it is either a side effect of that edit or a boundary cell, and the record cannot say which`);
-    } else if (s.flipsAcrossSkillEdit > 0) {
-      parts.push(`${s.flipsAcrossSkillEdit} of them across a SKILL.md edit`);
-    } else {
-      parts.push(`on unchanged skill text \u2014 treat a single run of this cell as one draw, not a measurement`);
-    }
-    return parts.join("; ");
-  }
-  if (s.state === "stable") {
-    return `${s.id} held its verdict across ${s.compared} comparable run-to-run step(s) (${verdictPath(s)})`;
-  }
-  const why = /* @__PURE__ */ new Map();
-  for (const p of s.pairs)
-    if (p.status !== "compared")
-      why.set(p.status, (why.get(p.status) ?? 0) + 1);
-  const reasons = [...why.entries()].map(([status, n]) => `${n} ${REJECTION[status]}`);
-  const changed = [...new Set(s.pairs.flatMap((p) => p.changedSources))];
-  const detail = changed.length > 0 ? ` (${changed.join(", ")} changed \u2014 an edit, not a flip)` : "";
-  return s.points.length < 2 ? `${s.id} has ${s.points.length} run in this mode \u2014 no run-over-run comparison exists yet` : `${s.id} has no comparable run-to-run step: ${reasons.join(", ")}${detail}`;
-}
-var REJECTION = {
-  compared: "compared",
-  inconclusive: "step(s) with an ERROR or unresolved misfire",
-  aggregation: "step(s) aggregated differently (reps or pass threshold)",
-  sources: "step(s) where the scenario's own sources changed",
-  unverified: "step(s) whose recorded hashes cannot be compared"
-};
-
 // packages/core/dist/metrics.js
 function aggregateMetrics2(scenarios) {
   const metrics = scenarios.map((scenario) => scenario.metrics).filter((value) => value !== void 0);
@@ -8169,7 +8369,7 @@ var LEDGER_FILENAME = "pi-daddy.ledger.jsonl";
 function countLedgerEvents(runDir) {
   let text2;
   try {
-    text2 = readFileSync14(join18(runDir, LEDGER_FILENAME), "utf8");
+    text2 = readFileSync16(join20(runDir, LEDGER_FILENAME), "utf8");
   } catch {
     return 0;
   }
@@ -8198,15 +8398,15 @@ async function runSkillModel(opts) {
   const authoringErrors = inspectEvalAuthoring({ ...spec, scenarios }).filter((f) => f.severity === "error");
   if (authoringErrors.length)
     throw new Error(authoringErrors.map((f) => `${f.scenario}: ${f.message}`).join("\n"));
-  const judgeReferences = Object.fromEntries(scenarios.map((s) => [s.id, resolveJudgeReferences(s, dirname2(opts.specPath))]));
-  const hashes = sourceHashes({ skillDir, specDir: dirname2(opts.specPath), scenarios, judgePersona: spec.judge_persona, judgeReferences });
+  const judgeReferences = Object.fromEntries(scenarios.map((s) => [s.id, resolveJudgeReferences(s, dirname5(opts.specPath))]));
+  const hashes = sourceHashes({ skillDir, specDir: dirname5(opts.specPath), scenarios, judgePersona: spec.judge_persona, judgeReferences });
   if (judgeResemblesSubject(judge, model)) {
     log(`  \u26A0 judge (${judge.provider}:${judge.model}) resembles the model under test (${model.provider}:${model.model}) \u2014 verdicts may be inflated. Use a distinct judge.`);
   }
   const arm = opts.arm ?? NONE_ARM;
-  const runDir = runDirFor(dirname2(opts.testsDir ?? join18(skillDir, "tests")), adapter.name, model, timestamp2, arm.name);
+  const runDir = runDirFor(dirname5(opts.testsDir ?? join20(skillDir, "tests")), adapter.name, model, timestamp2, arm.name);
   mkdirSync6(runDir, { recursive: true });
-  ensureResultsGitignore(dirname2(dirname2(runDir)));
+  ensureResultsGitignore(dirname5(dirname5(runDir)));
   return withResourceMonitoring(runDir, async () => {
     throwIfProcessAborted();
     const harnessCliVersion = await adapter.version?.() ?? null;
@@ -8230,7 +8430,7 @@ async function runSkillModel(opts) {
       log(`  --canary ignored in mode=${mode} \u2014 ${mode === "force" ? "the system prompt delivers the skill unconditionally" : "a baseline delivers no skill by design"}`);
     }
     if (opts.canary && mode === "green") {
-      const probeCwd = createWorkspace("none", { specDir: dirname2(opts.specPath) });
+      const probeCwd = createWorkspace("none", { specDir: dirname5(opts.specPath) });
       let canary;
       try {
         canary = await runDeliveryCanary({
@@ -8349,8 +8549,8 @@ async function runRep(scenario, rep, repCount, ctx) {
   const { spec, judge, mode, runDir, now, log } = ctx;
   const repField = repCount > 1 ? { rep } : {};
   const arm = ctx.arm ?? NONE_ARM;
-  const skillsRoot = ctx.skillsRoot ?? dirname2(ctx.skillDir);
-  const armEnvFor = (workspace) => Object.keys(arm.env).length ? Object.fromEntries(Object.entries(arm.env).map(([k, v]) => [k, v.split("<run-dir>").join(runDir).split("<workspace>").join(workspace)])) : void 0;
+  const skillsRoot = ctx.skillsRoot ?? dirname5(ctx.skillDir);
+  const armEnvFor = (workspace) => Object.keys(arm.env).length ? Object.fromEntries(Object.entries(arm.env).map(([k, v]) => [k, v.replace(/<(run-dir|workspace)>(\/[^\s<>:;]*)?/g, (_, kind, suffix = "") => (kind === "run-dir" ? runDir : workspace) + suffix.replaceAll("/", sep3))])) : void 0;
   if (rep === 0) {
     log(`  ${scenario.id} (${scenario.title})${repCount > 1 ? ` \xD7${repCount}` : ""} \u2026`);
     appendJournal(runDir, { event: "scenario-started", ts: now(), id: scenario.id, title: scenario.title });
@@ -8362,7 +8562,7 @@ async function runRep(scenario, rep, repCount, ctx) {
   let stagedDiff = null;
   try {
     try {
-      ws = createWorkspace(scenario.workspace, { specDir: dirname2(ctx.specPath), remote: scenario.remote });
+      ws = createWorkspace(scenario.workspace, { specDir: dirname5(ctx.specPath), remote: scenario.remote });
     } catch (e) {
       gatePrefix = e instanceof Error ? e.message : String(e);
       infrastructureFailure = gatePrefix;
@@ -8389,7 +8589,7 @@ async function runRep(scenario, rep, repCount, ctx) {
           appendJournal(runDir, { event: "empty-response-retry", ts: now(), id: scenario.id, attempt, reason: why, ...repField });
           log(`  ${scenario.id}${repCount > 1 ? `#${rep}` : ""} ${why} \u2014 retrying once`);
           ws.cleanup();
-          ws = createWorkspace(scenario.workspace, { specDir: dirname2(ctx.specPath), remote: scenario.remote });
+          ws = createWorkspace(scenario.workspace, { specDir: dirname5(ctx.specPath), remote: scenario.remote });
           before = snapshotPaths(ws.cwd, scenario.workspace);
           ctx.armDefinitions.count = seedArmDefinitions(arm, skillsRoot, ws.cwd, { ambientSkillsDir: ctx.ambientSkillsDir });
         }
@@ -8404,7 +8604,7 @@ async function runRep(scenario, rep, repCount, ctx) {
               model: ctx.model,
               mode,
               cwd: ws.cwd,
-              specDir: dirname2(ctx.specPath),
+              specDir: dirname5(ctx.specPath),
               // assert.post_test resolves like a fixture
               // `ctx.structured` (a bare `--structured` request, with no gate depending
               // on it) must route through the structured path here too, exactly as it
@@ -8436,12 +8636,12 @@ async function runRep(scenario, rep, repCount, ctx) {
               ...ctx.expectedPiVersion !== void 0 ? { expectedPiVersion: ctx.expectedPiVersion } : {},
               tools: scenario.tools,
               // resolved like fixtures: relative to the spec's dir
-              systemPromptFile: scenario.systemPromptFile ? resolve11(dirname2(ctx.specPath), scenario.systemPromptFile) : void 0,
+              systemPromptFile: scenario.systemPromptFile ? resolve13(dirname5(ctx.specPath), scenario.systemPromptFile) : void 0,
               // Absolute before it reaches a child process running in a neutral cwd.
               // The arm's extensions are added alongside whatever the scenario
               // itself declares — both must reach pi.
               extensions: [
-                ...scenario.extensions?.map((e) => resolve11(dirname2(ctx.specPath), e)) ?? [],
+                ...scenario.extensions?.map((e) => resolve13(dirname5(ctx.specPath), e)) ?? [],
                 ...arm.extensions
               ],
               ...armEnvFor(ws.cwd) ? { armEnv: armEnvFor(ws.cwd) } : {}
@@ -8591,7 +8791,7 @@ async function runRep(scenario, rep, repCount, ctx) {
         transcript,
         adapter: ctx.adapter,
         judge,
-        specDir: dirname2(ctx.specPath),
+        specDir: dirname5(ctx.specPath),
         mode,
         rep: repCount > 1 ? rep : void 0,
         now,
@@ -8627,28 +8827,28 @@ async function runRep(scenario, rep, repCount, ctx) {
 }
 
 // packages/core/dist/rescore.js
-import { existsSync as existsSync13 } from "node:fs";
-import { join as join19 } from "node:path";
+import { existsSync as existsSync15 } from "node:fs";
+import { join as join21 } from "node:path";
 
 // packages/core/dist/report.js
-import { existsSync as existsSync14, readdirSync as readdirSync8, statSync as statSync8 } from "node:fs";
-import { join as join20 } from "node:path";
+import { existsSync as existsSync16, readdirSync as readdirSync10, statSync as statSync10 } from "node:fs";
+import { basename as basename2, join as join22 } from "node:path";
 function latestRunDir(tagDir) {
-  if (!statSync8(tagDir).isDirectory())
+  if (!statSync10(tagDir).isDirectory())
     return null;
-  const runs = readdirSync8(tagDir).map((n) => join20(tagDir, n)).filter((p) => statSync8(p).isDirectory() && existsSync14(join20(p, "results.yaml"))).sort();
+  const runs = readdirSync10(tagDir).map((n) => join22(tagDir, n)).filter((p) => statSync10(p).isDirectory() && existsSync16(join22(p, "results.yaml"))).sort();
   return runs.length ? runs[runs.length - 1] : null;
 }
 function collectReport(skillDir) {
-  const specPath = join20(skillDir, "tests", "specification.yaml");
+  const specPath = join22(skillDir, "tests", "specification.yaml");
   const spec = loadSpec(specPath);
   const scenarios = spec.scenarios.map((s) => ({ id: s.id, title: s.title, critical: s.critical }));
-  const resultsRoot = join20(skillDir, "tests", "results");
+  const resultsRoot = join22(skillDir, "tests", "results");
   const liftByTag = new Map(collectLift(skillDir).map((l) => [l.tag, l]));
   const boundaryByCell = new Map(boundaryCells(collectStability(skillDir)).map((c) => [`${c.tag}\0${c.mode}\0${c.id}`, c]));
   const columns = [];
-  if (existsSync14(resultsRoot)) {
-    const tags = readdirSync8(resultsRoot).map((n) => join20(resultsRoot, n)).filter((p) => statSync8(p).isDirectory()).sort();
+  if (existsSync16(resultsRoot)) {
+    const tags = readdirSync10(resultsRoot).map((n) => join22(resultsRoot, n)).filter((p) => statSync10(p).isDirectory()).sort();
     for (const tagDir of tags) {
       const runDir = latestRunDir(tagDir);
       if (!runDir)
@@ -8656,7 +8856,7 @@ function collectReport(skillDir) {
       const r = readResults(runDir);
       const normalized = r.scenarios.map(normalizeScenarioResult);
       const grade = normalized.some((s, i) => s !== r.scenarios[i]) ? finalizeResults({ ...r, scenarios: normalized }, scoreContextFor(r, spec)).effective_grade : r.effective_grade;
-      const tagName = tagDir.split("/").pop();
+      const tagName = basename2(tagDir);
       const cells = {};
       for (const s of normalized) {
         const boundary = boundaryByCell.get(`${tagName}\0${r.mode}\0${s.id}`);
@@ -8745,207 +8945,10 @@ function renderReport(template, data, gradeScript) {
   return template.replace("/*__DATA__*/null", json2).replace("/*__GRADE__*/", stripExports(gradeScript)).replace("__SKILL__", data.skill);
 }
 
-// packages/core/dist/lint.js
-import { existsSync as existsSync17, statSync as statSync10, readdirSync as readdirSync10, readFileSync as readFileSync16 } from "node:fs";
-import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute8, join as join22, resolve as resolve13 } from "node:path";
-
-// packages/core/dist/instruction-coverage.js
-import { existsSync as existsSync15, readFileSync as readFileSync15 } from "node:fs";
-import { resolve as resolve12, dirname as dirname3, relative as relative4, isAbsolute as isAbsolute7 } from "node:path";
-var FENCE = /^\s{0,3}(`{3,}|~{3,})/;
-var ATX = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-var SETEXT_H1 = /^\s{0,3}=+\s*$/;
-var SETEXT_H2 = /^\s{0,3}-+\s*$/;
-function slugify(title) {
-  return title.toLowerCase().replace(/[`*_~[\]()]/g, "").replace(/[^\p{L}\p{N}\s-]/gu, "").trim().replace(/\s+/g, "-");
-}
-function parseSections(markdown) {
-  const lines = markdown.split("\n");
-  const found = [];
-  const seen = /* @__PURE__ */ new Map();
-  let fence = null;
-  const start = frontmatterEnd(lines);
-  const push = (title, depth, startLine) => {
-    const base = slugify(title);
-    if (base === "")
-      return;
-    const n = seen.get(base) ?? 0;
-    seen.set(base, n + 1);
-    found.push({ slug: n === 0 ? base : `${base}-${n}`, title, depth, startLine });
-  };
-  for (let i = start; i < lines.length; i++) {
-    const line = lines[i];
-    const fenceMatch = FENCE.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (fence === null)
-        fence = marker;
-      else if (fence === marker)
-        fence = null;
-      continue;
-    }
-    if (fence !== null)
-      continue;
-    const atx = ATX.exec(line);
-    if (atx) {
-      push(atx[2], atx[1].length, i + 1);
-      continue;
-    }
-    const prev = i > start ? lines[i - 1] : "";
-    if (prev.trim() !== "" && !ATX.test(prev)) {
-      if (SETEXT_H1.test(line))
-        push(prev.trim(), 1, i);
-      else if (SETEXT_H2.test(line) && /[^-\s]/.test(prev))
-        push(prev.trim(), 2, i);
-    }
-  }
-  return found.map((s, i) => ({
-    ...s,
-    endLine: i + 1 < found.length ? found[i + 1].startLine - 1 : lines.length
-  }));
-}
-function frontmatterEnd(lines) {
-  if (lines[0]?.trim() !== "---")
-    return 0;
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === "---")
-      return i + 1;
-  }
-  return 0;
-}
-function parseCoversRef(raw) {
-  const hash4 = raw.indexOf("#");
-  if (hash4 < 0)
-    return { raw, file: raw.trim() };
-  return { raw, file: raw.slice(0, hash4).trim(), slug: raw.slice(hash4 + 1).trim() || void 0 };
-}
-function computeCoverage(opts) {
-  const fileSections = /* @__PURE__ */ new Map();
-  const readSections = (file) => {
-    if (fileSections.has(file))
-      return fileSections.get(file);
-    const abs = opts.fileOverrides?.[file] ?? (isAbsolute7(file) ? file : resolve12(opts.specDir, file));
-    if (!existsSync15(abs))
-      return null;
-    const sections2 = parseSections(readFileSync15(abs, "utf8"));
-    fileSections.set(file, sections2);
-    return sections2;
-  };
-  for (const f of opts.baseFiles ?? [])
-    readSections(f);
-  const bySection = /* @__PURE__ */ new Map();
-  const key = (file, slug) => `${file}#${slug}`;
-  const ensure = (file, section) => {
-    const k = key(file, section.slug);
-    let entry = bySection.get(k);
-    if (!entry) {
-      entry = { file, section, scenarios: [] };
-      bySection.set(k, entry);
-    }
-    return entry;
-  };
-  for (const [file, sections2] of fileSections)
-    for (const s of sections2)
-      ensure(file, s);
-  const broken = [];
-  const unmapped = [];
-  const attach = (id, refs) => {
-    for (const raw of refs) {
-      const ref = parseCoversRef(raw);
-      const sections2 = readSections(ref.file);
-      if (sections2 === null) {
-        broken.push({ scenarioId: id, raw, reason: "file-missing", didYouMean: [] });
-        continue;
-      }
-      for (const s of sections2)
-        ensure(ref.file, s);
-      if (ref.slug === void 0) {
-        for (const s of sections2)
-          ensure(ref.file, s).scenarios.push(id);
-        continue;
-      }
-      const match = sections2.find((s) => s.slug === ref.slug);
-      if (!match) {
-        broken.push({
-          scenarioId: id,
-          raw,
-          reason: "section-missing",
-          didYouMean: nearest(ref.slug, sections2.map((s) => s.slug))
-        });
-        continue;
-      }
-      ensure(ref.file, match).scenarios.push(id);
-    }
-  };
-  for (const s of opts.scenarios) {
-    if (!s.covers || s.covers.length === 0) {
-      unmapped.push(s.id);
-      continue;
-    }
-    attach(s.id, s.covers);
-  }
-  const sections = [...bySection.values()].sort((a, b) => a.file.localeCompare(b.file) || a.section.startLine - b.section.startLine);
-  const covered = sections.filter((s) => s.scenarios.length > 0);
-  const uncovered = sections.filter((s) => s.scenarios.length === 0);
-  return {
-    sections,
-    covered,
-    uncovered,
-    broken,
-    unmapped,
-    pct: sections.length === 0 ? 0 : Math.round(covered.length / sections.length * 100)
-  };
-}
-function nearest(target, candidates, limit = 3) {
-  return candidates.map((c) => ({ c, d: distance(target, c) })).filter(({ c, d }) => d <= Math.max(3, Math.floor(c.length / 2))).sort((a, b) => a.d - b.d).slice(0, limit).map(({ c }) => c);
-}
-function distance(a, b) {
-  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let last = prev[0];
-    prev[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const tmp = prev[j];
-      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, last + (a[i - 1] === b[j - 1] ? 0 : 1));
-      last = tmp;
-    }
-  }
-  return prev[b.length];
-}
-function formatCoverage(report, skill) {
-  const out = [];
-  out.push(`${skill}: ${report.covered.length}/${report.sections.length} sections have a declared test (${report.pct}%)`);
-  out.push("");
-  if (report.uncovered.length) {
-    out.push("  no test declares coverage of:");
-    for (const s of report.uncovered)
-      out.push(`    ${s.file}#${s.section.slug}  (${s.section.title})`);
-    out.push("");
-  }
-  if (report.broken.length) {
-    out.push("  broken references:");
-    for (const b of report.broken) {
-      const hint = b.didYouMean.length ? ` \u2014 did you mean ${b.didYouMean.map((s) => `#${s}`).join(", ")}?` : "";
-      out.push(`    ${b.scenarioId}: ${b.raw} (${b.reason})${hint}`);
-    }
-    out.push("");
-  }
-  if (report.unmapped.length) {
-    out.push(`  scenarios with no \`covers\`: ${report.unmapped.join(", ")}`);
-    out.push("");
-  }
-  out.push("  `covers` records a declared link, not proof the behaviour is tested.");
-  return out.join("\n");
-}
-
-// packages/core/dist/downgrade.js
-import { existsSync as existsSync16, readdirSync as readdirSync9, statSync as statSync9 } from "node:fs";
-import { join as join21 } from "node:path";
-
 // packages/core/dist/authoring.js
 import { createHash as createHash9, randomUUID as randomUUID2 } from "node:crypto";
-import { existsSync as existsSync18, lstatSync as lstatSync2, mkdirSync as mkdirSync7, readFileSync as readFileSync17, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
-import { basename as basename3, dirname as dirname5, isAbsolute as isAbsolute9, join as join23, relative as relative5, resolve as resolve14, sep as sep3 } from "node:path";
+import { existsSync as existsSync17, lstatSync as lstatSync3, mkdirSync as mkdirSync7, readFileSync as readFileSync17, renameSync as renameSync3, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { basename as basename3, dirname as dirname6, isAbsolute as isAbsolute9, join as join23, relative as relative6, resolve as resolve14, sep as sep4 } from "node:path";
 var QUESTIONS = [
   { key: "purpose", prompt: "Who will use this skill, and what job should it help them do?" },
   { key: "outcomes", prompt: "What should a successful result contain, and what would make it unacceptable?" },
@@ -8969,23 +8972,23 @@ function safeRelative(path) {
   return path;
 }
 function noLinks(path) {
-  for (let cursor = resolve14(path); ; cursor = dirname5(cursor)) {
+  for (let cursor = resolve14(path); ; cursor = dirname6(cursor)) {
     try {
-      if (lstatSync2(cursor).isSymbolicLink())
+      if (lstatSync3(cursor).isSymbolicLink())
         throw new Error(`Symlink is not an authoring destination: ${cursor}`);
     } catch (error) {
       if (error.code !== "ENOENT")
         throw error;
     }
-    if (dirname5(cursor) === cursor)
+    if (dirname6(cursor) === cursor)
       break;
   }
 }
 function readOptional(path) {
   noLinks(path);
-  if (!existsSync18(path))
+  if (!existsSync17(path))
     return null;
-  if (!lstatSync2(path).isFile())
+  if (!lstatSync3(path).isFile())
     throw new Error(`Expected an ordinary file: ${path}`);
   const bytes = readFileSync17(path);
   const content = bytes.toString("utf8");
@@ -8998,15 +9001,15 @@ function stateDir(root, name) {
 }
 function writeAtomic(path, content) {
   noLinks(path);
-  mkdirSync7(dirname5(path), { recursive: true, mode: 448 });
-  const temporary = join23(dirname5(path), `.authoring-${randomUUID2()}.tmp`);
+  mkdirSync7(dirname6(path), { recursive: true, mode: 448 });
+  const temporary = join23(dirname6(path), `.authoring-${randomUUID2()}.tmp`);
   try {
-    const mode = existsSync18(path) ? lstatSync2(path).mode & 511 : 384;
+    const mode = existsSync17(path) ? lstatSync3(path).mode & 511 : 384;
     writeFileSync6(temporary, content, { flag: "wx", mode });
     noLinks(path);
-    renameSync2(temporary, path);
+    renameSync3(temporary, path);
   } finally {
-    if (existsSync18(temporary))
+    if (existsSync17(temporary))
       rmSync2(temporary);
   }
 }
@@ -9016,8 +9019,8 @@ function save(state) {
 function protectLocalRecords(root) {
   const ignore = join23(resolve14(root), ".skill-harness", "authoring", ".gitignore");
   noLinks(ignore);
-  mkdirSync7(dirname5(ignore), { recursive: true, mode: 448 });
-  if (!existsSync18(ignore))
+  mkdirSync7(dirname6(ignore), { recursive: true, mode: 448 });
+  if (!existsSync17(ignore))
     writeFileSync6(ignore, "*\n", { flag: "wx", mode: 384 });
 }
 function validateAnswers(answers) {
@@ -9071,13 +9074,13 @@ function destination(state, file) {
 function startAuthoring(options) {
   const root = resolve14(options.root);
   noLinks(root);
-  if (!existsSync18(root) || !lstatSync2(root).isDirectory())
+  if (!existsSync17(root) || !lstatSync3(root).isDirectory())
     throw new Error("Authoring root must be an existing directory");
   const name = safeName(options.name);
   if (!text(options.idea))
     throw new Error("An initial skill idea is required");
   const dir = stateDir(root, name);
-  if (existsSync18(join23(dir, "state.json"))) {
+  if (existsSync17(join23(dir, "state.json"))) {
     const existing = readAuthoring(root, name);
     if (existing.idea !== options.idea)
       throw new Error("This name already has a different authoring brief; resume it or choose another name");
@@ -9095,7 +9098,7 @@ function startAuthoring(options) {
     name,
     idea: options.idea,
     skillDir,
-    skillsRoot: dirname5(skillDir),
+    skillsRoot: dirname6(skillDir),
     agentRoot: resolve14(root, options.agentRoot ?? "agents"),
     answers: validateAnswers({ ...options.answers, ...options.evalRoot ? { evalRoot: options.evalRoot } : {} }),
     imported: existingSkill === null ? null : { path: join23(skillDir, "SKILL.md"), sha256: hash(existingSkill) },
@@ -9111,7 +9114,7 @@ function readAuthoring(root, name) {
   if (raw === null)
     throw new Error(`No authoring brief for ${name}`);
   const state = JSON.parse(raw);
-  if (state.schema !== 1 || state.name !== name || state.root !== resolve14(root) || !text(state.idea) || state.skillsRoot !== dirname5(state.skillDir) || basename3(state.skillDir) !== name)
+  if (state.schema !== 1 || state.name !== name || state.root !== resolve14(root) || !text(state.idea) || state.skillsRoot !== dirname6(state.skillDir) || basename3(state.skillDir) !== name)
     throw new Error("Invalid authoring state identity");
   validateAnswers(state.answers);
   noLinks(state.skillDir);
@@ -9229,7 +9232,7 @@ function draftIssues(state, draft) {
         const staged = draft.files.some((f) => f.area === "evals" && f.path.startsWith(fixture.replace(/\/$/, "") + "/"));
         const actual = resolve14(locations(state).evals, fixture);
         noLinks(actual);
-        if (!staged && (!existsSync18(actual) || !lstatSync2(actual).isDirectory()))
+        if (!staged && (!existsSync17(actual) || !lstatSync3(actual).isDirectory()))
           issues.push(`${scenario.id} fixture is missing: ${fixture}`);
       }
       for (const path of [scenario.systemPromptFile, ...scenario.extensions ?? [], ...scenario.judgeReferences ?? [], scenario.assert?.post_test].filter((v) => !!v)) {
@@ -9255,12 +9258,12 @@ function draftIssues(state, draft) {
         const staged = draft.files.filter((f) => f.area === "evals" && f.path.startsWith(prefix)).map((f) => f.path.slice(prefix.length));
         const actual = resolve14(locations(state).evals, fixture);
         noLinks(actual);
-        return [.../* @__PURE__ */ new Set([...staged, ...existsSync18(actual) && lstatSync2(actual).isDirectory() ? fixtureInventory2(actual) : []])];
+        return [.../* @__PURE__ */ new Set([...staged, ...existsSync17(actual) && lstatSync3(actual).isDirectory() ? fixtureInventory2(actual) : []])];
       }
     })) {
       (finding.severity === "error" ? issues : warnings).push(`${finding.scenario}: ${finding.message}`);
     }
-    if (state.answers.placement === "separate-repo" && existsSync18(join23(state.skillDir, "tests", "specification.yaml"))) {
+    if (state.answers.placement === "separate-repo" && existsSync17(join23(state.skillDir, "tests", "specification.yaml"))) {
       issues.push("The imported skill already has an in-repo specification; explicitly relocate it before selecting separate evals (specifications are not merged)");
     }
     if (state.answers.delivery === "skill-and-agent") {
@@ -9299,7 +9302,7 @@ function stageAuthoringDraft(root, name, draft) {
   files.push({ area: "evals", path: "authoring.json", content: JSON.stringify({
     schema: 1,
     skill: state.name,
-    skillsRoot: relative5(loc.evalRoot, state.skillsRoot).split(sep3).join("/") || ".",
+    skillsRoot: relative6(loc.evalRoot, state.skillsRoot).split(sep4).join("/") || ".",
     skillSha256: skill === null ? null : hash(skill),
     requirements: draft.requirements,
     labelStatus: draft.labelStatus,
@@ -9393,16 +9396,16 @@ function applyAuthoring(root, name, options) {
 
 // packages/core/dist/authoring-contract-review.js
 import { createHash as createHash11 } from "node:crypto";
-import { existsSync as existsSync20, lstatSync as lstatSync3, mkdirSync as mkdirSync9, readFileSync as readFileSync20, writeFileSync as writeFileSync8 } from "node:fs";
-import { basename as basename5, dirname as dirname7, join as join26, resolve as resolve16 } from "node:path";
+import { existsSync as existsSync19, lstatSync as lstatSync4, mkdirSync as mkdirSync9, readFileSync as readFileSync20, writeFileSync as writeFileSync8 } from "node:fs";
+import { basename as basename5, dirname as dirname8, join as join26, resolve as resolve16 } from "node:path";
 
 // packages/core/dist/calibration.js
 import { createHash as createHash10 } from "node:crypto";
-import { mkdirSync as mkdirSync8, readFileSync as readFileSync19, realpathSync as realpathSync5, statSync as statSync11, writeFileSync as writeFileSync7 } from "node:fs";
-import { basename as basename4, dirname as dirname6, isAbsolute as isAbsolute10, join as join25, relative as relative6, resolve as resolve15 } from "node:path";
+import { mkdirSync as mkdirSync8, readFileSync as readFileSync19, realpathSync as realpathSync6, statSync as statSync11, writeFileSync as writeFileSync7 } from "node:fs";
+import { basename as basename4, dirname as dirname7, isAbsolute as isAbsolute10, join as join25, relative as relative7, resolve as resolve15 } from "node:path";
 
 // packages/core/dist/defaults.js
-import { existsSync as existsSync19, readFileSync as readFileSync18 } from "node:fs";
+import { existsSync as existsSync18, readFileSync as readFileSync18 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { join as join24 } from "node:path";
 function selectPreferredCandidate(candidates) {
@@ -9437,7 +9440,7 @@ function ecosystemFastCandidates() {
   try {
     const dir = process.env.PI_CODING_AGENT_DIR?.trim() || join24(homedir3(), ".pi", "agent");
     const file = join24(dir, "ecosystem.json");
-    if (existsSync19(file)) {
+    if (existsSync18(file)) {
       const parsed = JSON.parse(readFileSync18(file, "utf8"));
       push(parsed?.models?.fast);
       if (Array.isArray(parsed?.modelFallbacks?.fast)) {
@@ -9496,8 +9499,8 @@ var object2 = (value) => value !== null && typeof value === "object" && !Array.i
 function selectedFile(root, path, limit = 2097152) {
   if (!path || /[\\:\x00-\x1f]/.test(path) || path.startsWith("/") || path.split("/").some((part) => !part || part === "." || part === ".."))
     throw new Error(`Unsafe calibration path: ${path}`);
-  const abs = realpathSync5(resolve15(root, path));
-  const rel = relative6(realpathSync5(root), abs);
+  const abs = realpathSync6(resolve15(root, path));
+  const rel = relative7(realpathSync6(root), abs);
   if (isAbsolute10(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\"))
     throw new Error(`Calibration path escapes its directory: ${path}`);
   const info = statSync11(abs);
@@ -9508,7 +9511,7 @@ function selectedFile(root, path, limit = 2097152) {
 function validateManifest(manifest, manifestPath, manifestSha256) {
   if (!object2(manifest) || manifest.schema !== 1 || manifest.purpose !== "judge-calibration" || typeof manifest.specFile !== "string" || !HASH2.test(manifest.specSha256) || !Array.isArray(manifest.controls) || manifest.controls.length < 1 || manifest.controls.length > 100)
     throw new Error("Invalid judge calibration manifest");
-  const specDir = dirname6(resolve15(manifestPath));
+  const specDir = dirname7(resolve15(manifestPath));
   const specPath = selectedFile(specDir, manifest.specFile);
   if (hash2(readFileSync19(specPath)) !== manifest.specSha256)
     throw new Error("Calibration specification changed; prepare and review controls against the new specification");
@@ -9600,9 +9603,9 @@ ${scope} Assess the supplied response/code against the semantic checklist and re
 }
 function prepareCalibration(options) {
   const specPath = resolve15(options.specPath);
-  const specDir = dirname6(specPath);
+  const specDir = dirname7(specPath);
   const manifestPath = resolve15(options.manifestPath ?? join25(specDir, "calibration.json"));
-  if (dirname6(manifestPath) !== specDir)
+  if (dirname7(manifestPath) !== specDir)
     throw new Error("Keep calibration.json beside its specification; selected evidence stays below that directory");
   const spec = loadSpec(specPath);
   const manifest = {
@@ -9664,21 +9667,21 @@ function assertAcceptedProposal(original, accepted, by) {
   }
 }
 function noLinks2(path) {
-  for (let p = resolve16(path); ; p = dirname7(p)) {
+  for (let p = resolve16(path); ; p = dirname8(p)) {
     try {
-      if (lstatSync3(p).isSymbolicLink())
+      if (lstatSync4(p).isSymbolicLink())
         throw new Error(`Contract review does not follow symlinks: ${p}`);
     } catch (error) {
       if (error.code !== "ENOENT")
         throw error;
     }
-    if (dirname7(p) === p)
+    if (dirname8(p) === p)
       break;
   }
 }
 function selectedText(path) {
   noLinks2(path);
-  const info = lstatSync3(path);
+  const info = lstatSync4(path);
   if (!info.isFile() || info.size > LIMIT2)
     throw new Error(`Contract input must be a bounded regular file: ${path}`);
   const bytes = readFileSync20(path);
@@ -9710,7 +9713,7 @@ function saveRecord(root, name, prefix, record) {
 }
 function readRecordText(path) {
   noLinks2(path);
-  const info = lstatSync3(path);
+  const info = lstatSync4(path);
   if (!info.isFile() || info.size > 4 * LIMIT2)
     throw new Error("Invalid contract review record size");
   const bytes = readFileSync20(path);
@@ -9720,7 +9723,7 @@ function readRecordText(path) {
 }
 function readRecord(root, name, path, prefix) {
   const absolute2 = resolve16(root, path);
-  if (dirname7(absolute2) !== recordDir(root, name))
+  if (dirname8(absolute2) !== recordDir(root, name))
     throw new Error("Select this project's retained contract record");
   const text2 = readRecordText(absolute2), sha2562 = hash3(text2);
   if (basename5(absolute2) !== `${prefix}-${sha2562}.json`)
@@ -9761,13 +9764,13 @@ function inspectAuthoringTaskContract(options) {
   const sources = [{ id: "brief", kind: "brief", text: encode({ idea: state.idea, answers: state.answers }) }];
   for (const scenario of spec.scenarios) {
     scenario.turns.forEach((text2, index2) => sources.push({ id: `task:${scenario.id}:${index2}`, kind: "task", scenarioId: scenario.id, text: text2 }));
-    for (const reference2 of resolveJudgeReferences(scenario, dirname7(selection.specPath)))
-      bind(resolve16(dirname7(selection.specPath), reference2.file));
+    for (const reference2 of resolveJudgeReferences(scenario, dirname8(selection.specPath)))
+      bind(resolve16(dirname8(selection.specPath), reference2.file));
     if (scenario.systemPromptFile)
-      bind(resolve16(dirname7(selection.specPath), scenario.systemPromptFile));
+      bind(resolve16(dirname8(selection.specPath), scenario.systemPromptFile));
     const fixture = typeof scenario.workspace === "object" ? scenario.workspace.fixture : scenario.fixture;
     if (fixture) {
-      const path = resolve16(dirname7(selection.specPath), fixture);
+      const path = resolve16(dirname8(selection.specPath), fixture);
       if (!bindings.some((b) => b.path === path)) {
         noLinks2(path);
         const digest = createHash11("sha256");
@@ -9785,7 +9788,7 @@ function inspectAuthoringTaskContract(options) {
     }
   }
   const skill = join26(state.skillDir, "SKILL.md");
-  if (existsSync20(skill))
+  if (existsSync19(skill))
     bind(skill);
   for (const [kind, files] of [["method", selection.methodFiles], ["source", selection.sourceFiles]]) {
     for (const path of files)
@@ -9933,7 +9936,7 @@ function completeAuthoringContractReview(options) {
 function inspectAuthoringContractReview(options) {
   const result = { status: "missing", issues: [], mechanicalChecksOnly: true };
   try {
-    if (!nonempty(options.reviewPath) || !existsSync20(resolve16(options.root, options.reviewPath)))
+    if (!nonempty(options.reviewPath) || !existsSync19(resolve16(options.root, options.reviewPath)))
       return { ...result, issues: ["Prepare the task-first contract review before requesting label acceptance"] };
     const { record, sha256: sha2562 } = readRecord(options.root, options.name, options.reviewPath, "review");
     if (record.schema !== 1 || record.purpose !== "authoring-contract-review" || record.root !== resolve16(options.root) || record.name !== options.name || record.manifestPath !== resolve16(options.root, options.manifestPath))
@@ -9955,7 +9958,7 @@ function inspectAuthoringContractReview(options) {
     result.issues = validateReview(record, retained.record);
     result.status = "current";
     const receipt = join26(recordDir(options.root, options.name), `accepted-${sha2562}.json`);
-    if (existsSync20(receipt)) {
+    if (existsSync19(receipt)) {
       const accepted = JSON.parse(readRecordText(receipt));
       if (accepted.reviewSha256 !== sha2562 || accepted.originalManifestSha256 !== record.manifestSha256 || !nonempty(accepted.by))
         throw new Error("Invalid contract acceptance receipt");
@@ -9988,7 +9991,7 @@ function acceptAuthoringContractReview(options) {
     throw new Error("Controls changed during operator review");
   const manifestPath = options.reviewedManifest ? resolve16(options.root, options.reviewedManifest) : join26(loaded.specDir, `calibration-reviewed-${inspected.reviewSha256}.json`);
   noLinks2(manifestPath);
-  const reused = existsSync20(manifestPath);
+  const reused = existsSync19(manifestPath);
   const accepted = reused ? loadCalibration(manifestPath) : prepareCalibration({
     specPath: inspected.task.selection.specPath,
     manifestPath,
@@ -10011,8 +10014,8 @@ function acceptAuthoringContractReview(options) {
 
 // packages/core/dist/improvement.js
 import { createHash as createHash12 } from "node:crypto";
-import { closeSync as closeSync2, constants as constants2, fstatSync as fstatSync2, lstatSync as lstatSync4, mkdirSync as mkdirSync10, openSync as openSync2, readSync as readSync2, writeFileSync as writeFileSync9 } from "node:fs";
-import { dirname as dirname8, join as join27, resolve as resolve17 } from "node:path";
+import { closeSync as closeSync2, constants as constants2, fstatSync as fstatSync2, lstatSync as lstatSync5, mkdirSync as mkdirSync10, openSync as openSync2, readSync as readSync2, writeFileSync as writeFileSync9 } from "node:fs";
+import { dirname as dirname9, join as join27, resolve as resolve17 } from "node:path";
 var sha2 = (value) => createHash12("sha256").update(value).digest("hex");
 var stable = (value) => JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]])) : item);
 var bounded = (value, label) => {
@@ -10021,15 +10024,15 @@ var bounded = (value, label) => {
   return value;
 };
 function noLinks3(path) {
-  for (let selected = resolve17(path); ; selected = dirname8(selected)) {
+  for (let selected = resolve17(path); ; selected = dirname9(selected)) {
     try {
-      if (lstatSync4(selected).isSymbolicLink())
+      if (lstatSync5(selected).isSymbolicLink())
         throw Error("Improvement storage cannot follow symlinks");
     } catch (error) {
       if (error.code !== "ENOENT")
         throw error;
     }
-    if (dirname8(selected) === selected)
+    if (dirname9(selected) === selected)
       break;
   }
 }
@@ -10048,7 +10051,7 @@ function boundedFile(path) {
         break;
       size += count;
     }
-    const after = fstatSync2(fd), named = lstatSync4(path);
+    const after = fstatSync2(fd), named = lstatSync5(path);
     if (size !== info.size || after.size !== info.size || after.mtimeMs !== info.mtimeMs || named.ino !== info.ino || named.dev !== info.dev || named.isSymbolicLink())
       throw Error("Improvement target changed during read");
     return buffer.subarray(0, size);
@@ -10181,33 +10184,33 @@ function inspectImprovementProposal(root, name, id) {
 
 // packages/core/dist/diagnose.js
 import { createHash as createHash15 } from "node:crypto";
-import { existsSync as existsSync21, readFileSync as readFileSync23, realpathSync as realpathSync8 } from "node:fs";
-import { dirname as dirname10, isAbsolute as isAbsolute13, relative as relative9, resolve as resolve20 } from "node:path";
+import { existsSync as existsSync20, readFileSync as readFileSync23, realpathSync as realpathSync9 } from "node:fs";
+import { dirname as dirname11, isAbsolute as isAbsolute13, relative as relative10, resolve as resolve20 } from "node:path";
 
 // packages/core/dist/saved-run.js
 import { createHash as createHash13 } from "node:crypto";
-import { lstatSync as lstatSync5, mkdirSync as mkdirSync11, readFileSync as readFileSync21, readdirSync as readdirSync11, realpathSync as realpathSync6, writeFileSync as writeFileSync10 } from "node:fs";
-import { basename as basename6, dirname as dirname9, isAbsolute as isAbsolute11, join as join28, relative as relative7, resolve as resolve18 } from "node:path";
+import { lstatSync as lstatSync6, mkdirSync as mkdirSync11, readFileSync as readFileSync21, readdirSync as readdirSync11, realpathSync as realpathSync7, writeFileSync as writeFileSync10 } from "node:fs";
+import { basename as basename6, dirname as dirname10, isAbsolute as isAbsolute11, join as join28, relative as relative8, resolve as resolve18 } from "node:path";
 
 // packages/core/dist/criterion-dimensions.js
 import { createHash as createHash14 } from "node:crypto";
-import { readFileSync as readFileSync22, realpathSync as realpathSync7, statSync as statSync12 } from "node:fs";
-import { basename as basename7, isAbsolute as isAbsolute12, relative as relative8, resolve as resolve19, sep as sep4 } from "node:path";
+import { readFileSync as readFileSync22, realpathSync as realpathSync8, statSync as statSync12 } from "node:fs";
+import { basename as basename7, isAbsolute as isAbsolute12, relative as relative9, resolve as resolve19, sep as sep5 } from "node:path";
 
 // packages/core/dist/restamp.js
 import { createHash as createHash16 } from "node:crypto";
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { readFileSync as readFileSync24, renameSync as renameSync3, rmSync as rmSync3, writeFileSync as writeFileSync11 } from "node:fs";
-import { dirname as dirname11, join as join29, relative as relative10, resolve as resolve21 } from "node:path";
+import { readFileSync as readFileSync24, renameSync as renameSync4, rmSync as rmSync3, writeFileSync as writeFileSync11 } from "node:fs";
+import { dirname as dirname12, join as join29, relative as relative11, resolve as resolve21 } from "node:path";
 
 // packages/core/dist/regate.js
-import { existsSync as existsSync22, readFileSync as readFileSync25, renameSync as renameSync4, writeFileSync as writeFileSync12 } from "node:fs";
+import { existsSync as existsSync21, readFileSync as readFileSync25, renameSync as renameSync5, writeFileSync as writeFileSync12 } from "node:fs";
 import { basename as basename8, join as join30 } from "node:path";
 
 // packages/core/dist/spec-write.js
 import { createHash as createHash17 } from "node:crypto";
-import { readFileSync as readFileSync26, renameSync as renameSync5, unlinkSync, writeFileSync as writeFileSync13 } from "node:fs";
-import { dirname as dirname12, join as join31 } from "node:path";
+import { readFileSync as readFileSync26, renameSync as renameSync6, unlinkSync as unlinkSync2, writeFileSync as writeFileSync13 } from "node:fs";
+import { dirname as dirname13, join as join31 } from "node:path";
 
 // packages/core/dist/trajectory-events.js
 var V11_EVENT_KEYS = /* @__PURE__ */ new Set(["execution_id", "parent_execution_id", "task_from_execution_id", "workflow_fact_id", "deadline_at"]);
@@ -10331,7 +10334,7 @@ function taskEvaluationAdapter(adapter) {
 }
 
 // packages/adapters/dist/pi.js
-import { existsSync as existsSync23, mkdtempSync as mkdtempSync2, readFileSync as readFileSync27, statSync as statSync13 } from "node:fs";
+import { existsSync as existsSync22, mkdtempSync as mkdtempSync3, readFileSync as readFileSync27, statSync as statSync13 } from "node:fs";
 import { tmpdir as tmpdir2, homedir as homedir4 } from "node:os";
 import { join as join32, resolve as resolve22 } from "node:path";
 
@@ -10550,8 +10553,8 @@ function providerStderr(stderr) {
 function requireSkillDir(skillDir, mode) {
   const abs = resolve22(skillDir);
   const md = join32(abs, "SKILL.md");
-  const isDir3 = existsSync23(abs) && statSync13(abs).isDirectory();
-  if (!isDir3 || !existsSync23(md)) {
+  const isDir3 = existsSync22(abs) && statSync13(abs).isDirectory();
+  if (!isDir3 || !existsSync22(md)) {
     throw new Error(`mode=${mode} needs a skill directory with a SKILL.md, but ${abs} ${isDir3 ? "has none" : "is not a directory"}` + (abs === skillDir ? "" : ` (given \`${skillDir}\`, resolved against ${process.cwd()})`) + ` \u2014 pi accepts \`--skill <nonexistent>\` silently (exit 0, a normal answer, no skill in context), so this run would measure a model with no skill and report it as a result.`);
   }
   return abs;
@@ -10574,7 +10577,7 @@ function extensionFlags(extensions) {
     return [];
   return extensions.flatMap((p) => {
     const abs = resolve22(p);
-    if (!existsSync23(abs)) {
+    if (!existsSync22(abs)) {
       throw new Error(`env.extensions names ${abs}, which does not exist \u2014 pi would start without it and the scenario would silently test an agent with no subagent tool at all.`);
     }
     return ["--extension", abs];
@@ -10634,7 +10637,7 @@ var piAdapter = {
     const total = req.turns.length;
     const parts = [];
     let providerFailure = null;
-    const session = total === 1 ? null : mkdtempSync2(join32(tmpdir2(), "sc-pi-session-"));
+    const session = total === 1 ? null : mkdtempSync3(join32(tmpdir2(), "sc-pi-session-"));
     for (let i = 0; i < total; i++) {
       const turnFlags = session === null ? ["--no-session"] : i === 0 ? ["--session-dir", session] : ["--session-dir", session, "-c"];
       const args = [...flags, ...common2, ...turnFlags, "-p", req.turns[i]];
@@ -10690,7 +10693,7 @@ ${r.stderr.trim()}
     const total = req.turns.length;
     const traces = [];
     const parts = [];
-    const session = total === 1 ? null : mkdtempSync2(join32(tmpdir2(), "sc-pi-session-"));
+    const session = total === 1 ? null : mkdtempSync3(join32(tmpdir2(), "sc-pi-session-"));
     let providerFailure = null;
     let executionFailure = null;
     for (let i = 0; i < total; i++) {
@@ -10873,11 +10876,11 @@ function getAdapter(name) {
 
 // packages/cli/dist/serve.js
 import { createServer } from "node:http";
-import { readFileSync as readFileSync29, existsSync as existsSync24 } from "node:fs";
-import { join as join34, dirname as dirname13 } from "node:path";
+import { readFileSync as readFileSync29, existsSync as existsSync23 } from "node:fs";
+import { join as join34, dirname as dirname14 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn as spawn2 } from "node:child_process";
-var __dirname = dirname13(fileURLToPath(import.meta.url));
+var __dirname = dirname14(fileURLToPath(import.meta.url));
 function templatePath(assetsDir) {
   if (assetsDir)
     return join34(assetsDir, "report.template.html");
@@ -10888,12 +10891,12 @@ function templatePath(assetsDir) {
     join34(__dirname, "..", "..", "assets", "report.template.html")
   ];
   for (const c of candidates)
-    if (existsSync24(c))
+    if (existsSync23(c))
       return c;
   throw new Error("cannot find assets/report.template.html");
 }
 function gradeScriptPath(assetsDir) {
-  return join34(dirname13(templatePath(assetsDir)), "report.grade.js");
+  return join34(dirname14(templatePath(assetsDir)), "report.grade.js");
 }
 function readBody(req) {
   return new Promise((resolve28) => {
@@ -11008,7 +11011,7 @@ async function serveReview(opts) {
         }
         const threshold = effectiveThreshold(prev, scenario);
         try {
-          const specDir = dirname13(specPath);
+          const specDir = dirname14(specPath);
           const references = resolveJudgeReferences(scenario, specDir);
           const rr = await regradeScenario({
             runDir: column.runDir,
@@ -11141,18 +11144,18 @@ function tryOpen(url, cmd) {
 }
 
 // packages/pi-extension/src/runner.ts
-import { existsSync as existsSync25 } from "node:fs";
-import { basename as basename9, dirname as dirname14, join as join35, resolve as resolve23 } from "node:path";
+import { existsSync as existsSync24 } from "node:fs";
+import { basename as basename9, dirname as dirname15, join as join35, resolve as resolve23 } from "node:path";
 function resolveSkillDir(cwd, arg) {
   if (arg) {
     const dir2 = resolve23(cwd, arg);
-    if (existsSync25(join35(dir2, "tests", "specification.yaml"))) return dir2;
+    if (existsSync24(join35(dir2, "tests", "specification.yaml"))) return dir2;
     throw new Error(`no tests/specification.yaml found at ${dir2}`);
   }
   let dir = cwd;
   for (; ; ) {
-    if (existsSync25(join35(dir, "tests", "specification.yaml"))) return dir;
-    const parent = dirname14(dir);
+    if (existsSync24(join35(dir, "tests", "specification.yaml"))) return dir;
+    const parent = dirname15(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -11164,15 +11167,15 @@ function resolveSkillLocation(cwd, arg, specsRoot) {
     return { skillDir: skillDir2, specPath: join35(skillDir2, "tests", "specification.yaml") };
   }
   let skillDir = resolve23(cwd, arg ?? ".");
-  while (!existsSync25(join35(skillDir, "SKILL.md"))) {
-    const parent = dirname14(skillDir);
+  while (!existsSync24(join35(skillDir, "SKILL.md"))) {
+    const parent = dirname15(skillDir);
     if (arg || parent === skillDir) throw new Error(`no SKILL.md found at ${skillDir}`);
     skillDir = parent;
   }
   const specPath = join35(resolve23(cwd, specsRoot), basename9(skillDir), "tests", "specification.yaml");
   const localSpec = join35(skillDir, "tests", "specification.yaml");
-  if (existsSync25(localSpec)) throw new Error("specification.yaml exists in the skill; --specs must not select a second specification");
-  if (!existsSync25(specPath)) throw new Error(`no tests/specification.yaml found at ${specPath}`);
+  if (existsSync24(localSpec)) throw new Error("specification.yaml exists in the skill; --specs must not select a second specification");
+  if (!existsSync24(specPath)) throw new Error(`no tests/specification.yaml found at ${specPath}`);
   return { skillDir, specPath };
 }
 var DEFAULT_MODEL = "fireworks:accounts/fireworks/models/deepseek-v4-pro";
@@ -11210,8 +11213,8 @@ async function runViaExtension(opts) {
       modelToken,
       judge,
       mode,
-      testsDir: dirname14(specPath),
-      recordSourceRoots: resolve23(dirname14(specPath)) !== resolve23(opts.skillDir, "tests"),
+      testsDir: dirname15(specPath),
+      recordSourceRoots: resolve23(dirname15(specPath)) !== resolve23(opts.skillDir, "tests"),
       timestamp: opts.timestamp,
       now: opts.now,
       reps: opts.reps,
@@ -11267,7 +11270,7 @@ async function runViaExtension(opts) {
 }
 
 // packages/pi-extension/src/authoring.ts
-import { existsSync as existsSync26 } from "node:fs";
+import { existsSync as existsSync25 } from "node:fs";
 
 // packages/pi-extension/src/authoring-reference.ts
 import { createHash as createHash20 } from "node:crypto";
@@ -11742,7 +11745,7 @@ function authoringReference(pattern) {
 }
 
 // packages/pi-extension/src/authoring.ts
-import { dirname as dirname15, join as join36, resolve as resolve25 } from "node:path";
+import { dirname as dirname16, join as join36, resolve as resolve25 } from "node:path";
 import { Type as Type3 } from "typebox";
 
 // packages/pi-extension/src/schema-enum.ts
@@ -11752,7 +11755,7 @@ function stringEnum(values, options = {}) {
 }
 
 // packages/pi-extension/src/activation.ts
-import { realpathSync as realpathSync9 } from "node:fs";
+import { realpathSync as realpathSync10 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { basename as basename10, isAbsolute as isAbsolute14, resolve as resolve24 } from "node:path";
 var HARNESS_TOOL_NAMES = ["skill_author", "skill_improvement", "skill_check_run"];
@@ -11769,7 +11772,7 @@ function absolute(path, cwd) {
   const expanded = path === "~" ? homedir5() : path.startsWith("~/") ? resolve24(homedir5(), path.slice(2)) : path;
   const full = isAbsolute14(expanded) ? expanded : resolve24(cwd, expanded);
   try {
-    return realpathSync9(full);
+    return realpathSync10(full);
   } catch {
     return full;
   }
@@ -12159,7 +12162,7 @@ var skillAuthorTool = {
         for (const control of params.controls) if (control.trace !== void 0) assertTraceBinding(control.id, control.trace);
         const manifestPath = calibrationPath(root, params.name, params.manifest);
         const prepared = prepareCalibration({
-          specPath: join36(dirname15(manifestPath), "specification.yaml"),
+          specPath: join36(dirname16(manifestPath), "specification.yaml"),
           manifestPath,
           controls: params.controls.map((control) => ({ ...control, review: { status: "proposed" } }))
         });
@@ -12170,11 +12173,11 @@ var skillAuthorTool = {
         const selection = {
           root,
           name: params.name,
-          specPath: resolve25(root, params.specPath ?? join36(dirname15(calibrationPath(root, params.name, params.manifest)), "specification.yaml")),
+          specPath: resolve25(root, params.specPath ?? join36(dirname16(calibrationPath(root, params.name, params.manifest)), "specification.yaml")),
           methodFiles: params.methodFiles,
           sourceFiles: params.sourceFiles
         };
-        if (!existsSync26(selection.specPath)) throw new Error("task-contract requires the saved specification. Call reference for its format, draft and fix preview issues, then apply the exact draftDigest before task-contract. No controls, label acceptance or judge calls are needed to save it.");
+        if (!existsSync25(selection.specPath)) throw new Error("task-contract requires the saved specification. Call reference for its format, draft and fix preview issues, then apply the exact draftDigest before task-contract. No controls, label acceptance or judge calls are needed to save it.");
         if (params.obligations) {
           if (!params.expectedInputSha256) throw new Error("task-contract requires the exact inspected inputSha256 before recording obligations");
           const prepared = prepareAuthoringTaskContract({ ...selection, expectedInputSha256: params.expectedInputSha256, obligations: params.obligations });
@@ -12318,9 +12321,9 @@ ${card.failedTranscripts.join("\n")}`);
   }
   if (sub === "judge") {
     const runDir = resolve26(ctx.cwd, positional[0] ?? ".");
-    const testsDir = dirname16(dirname16(dirname16(runDir)));
+    const testsDir = dirname17(dirname17(dirname17(runDir)));
     const spec = loadSpec(join37(testsDir, "specification.yaml"));
-    const prev = existsSync27(join37(runDir, "results.yaml")) ? readResults(runDir) : null;
+    const prev = existsSync26(join37(runDir, "results.yaml")) ? readResults(runDir) : null;
     const resolvedRecordedJudge = flags.judge ? void 0 : recordedJudgeOrDefault(prev?.judge);
     const judge = withThinking(flags.judge ? parseModelRef(flags.judge) : resolvedRecordedJudge.judge, flags["judge-thinking"]);
     if (resolvedRecordedJudge?.migratedFrom) {
@@ -12346,11 +12349,11 @@ ${card.failedTranscripts.join("\n")}`);
   if (sub === "coverage") {
     const { skillDir, specPath } = resolveSkillLocation(ctx.cwd, positional[0], flags.specs || process.env.SKILL_HARNESS_SPECS);
     const spec = loadSpec(specPath);
-    const specDir = dirname16(specPath);
+    const specDir = dirname17(specPath);
     const report = computeCoverage({
       specDir,
       scenarios: spec.scenarios,
-      baseFiles: [relative11(specDir, join37(skillDir, "SKILL.md")).split("\\").join("/")]
+      baseFiles: [relative12(specDir, join37(skillDir, "SKILL.md")).split("\\").join("/")]
     });
     say(ctx, formatCoverage(report, spec.skill), report.broken.length ? "warning" : "info");
     return;
@@ -12359,7 +12362,7 @@ ${card.failedTranscripts.join("\n")}`);
     const { specPath } = resolveSkillLocation(ctx.cwd, positional[0], flags.specs || process.env.SKILL_HARNESS_SPECS);
     const spec = loadSpec(specPath);
     const handle = await serveReview({
-      skillDir: dirname16(dirname16(specPath)),
+      skillDir: dirname17(dirname17(specPath)),
       skillName: spec.skill,
       port: 0,
       open: false,
@@ -12703,7 +12706,7 @@ function createHarnessDashboard(pi, version) {
 
 // packages/pi-extension/src/improvement.ts
 import { createHash as createHash21, randomUUID as randomUUID4 } from "node:crypto";
-import { realpathSync as realpathSync10 } from "node:fs";
+import { realpathSync as realpathSync11 } from "node:fs";
 import { resolve as resolve27 } from "node:path";
 import { Type as Type5 } from "typebox";
 var sha3 = (text2) => createHash21("sha256").update(text2).digest("hex");
@@ -12770,10 +12773,10 @@ function registerImprovement(pi) {
       }
       if (args.action !== "propose" || !args.reference || !args.change || !args.appliesWhen || !args.doesNotApplyWhen || !args.reconsiderWhen)
         throw Error("Name selected evidence and all proposal conditions");
-      const ownerEpoch = epoch, sessionId = ctx.sessionManager?.getSessionId(), cwd = realpathSync10(ctx.cwd), model = JSON.stringify(ctx.model);
+      const ownerEpoch = epoch, sessionId = ctx.sessionManager?.getSessionId(), cwd = realpathSync11(ctx.cwd), model = JSON.stringify(ctx.model);
       if (!sessionId || !pi.events?.emit)
         throw Error("Current owner and optional Bookie resolver are required");
-      const current = () => !signal?.aborted && epoch === ownerEpoch && ctx.sessionManager?.getSessionId() === sessionId && realpathSync10(ctx.cwd) === cwd && JSON.stringify(ctx.model) === model;
+      const current = () => !signal?.aborted && epoch === ownerEpoch && ctx.sessionManager?.getSessionId() === sessionId && realpathSync11(ctx.cwd) === cwd && JSON.stringify(ctx.model) === model;
       const requestId = randomUUID4();
       const receipt = await new Promise((done) => {
         let settled = false;
@@ -12829,9 +12832,9 @@ function registerImprovement(pi) {
 
 // packages/pi-extension/src/index.ts
 function index_default(pi) {
-  const moduleDir = dirname17(fileURLToPath2(import.meta.url));
-  const assetsDir = basename11(dirname17(moduleDir)) === "skill-harness" ? join38(moduleDir, "..", "assets") : join38(moduleDir, "..", "..", "..", "assets");
-  const packageRoot = basename11(dirname17(moduleDir)) === "skill-harness" ? join38(moduleDir, "..") : join38(moduleDir, "..", "..", "..");
+  const moduleDir = dirname18(fileURLToPath2(import.meta.url));
+  const assetsDir = basename11(dirname18(moduleDir)) === "skill-harness" ? join38(moduleDir, "..", "assets") : join38(moduleDir, "..", "..", "..", "assets");
+  const packageRoot = basename11(dirname18(moduleDir)) === "skill-harness" ? join38(moduleDir, "..") : join38(moduleDir, "..", "..", "..");
   let loadedVersion;
   try {
     const manifest = JSON.parse(readFileSync30(join38(packageRoot, "package.json"), "utf8"));
