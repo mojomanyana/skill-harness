@@ -1,5 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
+import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import type { HarnessAdapter, RunReq, JudgeReq, RunMode, StructuredRun, ExecutionTraceV1 } from "@skill-harness/core";
 import { runPiJson } from "./pi-json.js";
@@ -7,6 +9,19 @@ import { priceSubjectUsage } from "./model-pricing.js";
 import { exec, onPath, envNum, piQualification, piQualificationFailure, withProviderFailure, withExecutionFailure } from "@skill-harness/core";
 
 const PI_TIMEOUT_MS = envNum("PI_TIMEOUT_MS", 300_000);
+
+// Only the paired evaluator opts in. Never take an extension path from a
+// skill, a case or a model. Git and npm installations ship the same filter.
+function trialContextFlags(prompt: string) {
+  if (!prompt.trim() || /^\s*[@-]/.test(prompt))
+    throw new Error("Paired tasks require a literal message");
+  const filter = fileURLToPath(new URL("../../skill-harness/pair-context.mjs", import.meta.url));
+  if (createHash("sha256").update(readFileSync(filter)).digest("hex") !==
+      "bd1dd7db28b17f42038562e919adda4d584f7c52fb8a73ed9e037b9662d252c1")
+    throw new Error("Paired prompt filter unavailable");
+  return ["--no-prompt-templates", "--extension", filter,
+    "--system-prompt", "You are an assistant in a controlled evaluation. No tools are available."];
+}
 
 function subjectVersionFailure(version: string | null, expected: string | null | undefined): string | null {
   return piQualificationFailure(version) ?? (expected !== undefined && version !== expected
@@ -160,7 +175,7 @@ export const piAdapter: HarnessAdapter = {
       "--no-context-files",
       "--no-extensions",
       ...extensionFlags(req.extensions),
-      ...(req.tools === undefined ? [] : req.tools.length ? ["--tools", req.tools.join(",")] : ["--no-tools"]),
+      ...(req.tools === undefined ? [] : req.tools.length ? ["--tools", req.tools.join(",")] : ["--no-tools", "--no-mcp"]),
       "--provider",
       req.model.provider,
       "--model",
@@ -222,11 +237,15 @@ export const piAdapter: HarnessAdapter = {
    * than read from stdout; fixture-backed parity tests pin the expected output.
    */
   async runStructured(req: RunReq): Promise<StructuredRun> {
+    if (req.trialContext && (req.mode !== "force" || req.tools?.length !== 0 || req.turns.length !== 1 ||
+        req.systemPromptFile || req.extensions?.length || req.armEnv))
+      throw new Error("Invalid paired assessment context");
     const common = [
+      ...(req.trialContext ? trialContextFlags(req.turns[0]) : []),
       "--no-context-files",
       "--no-extensions",
       ...extensionFlags(req.extensions),
-      ...(req.tools === undefined ? [] : req.tools.length ? ["--tools", req.tools.join(",")] : ["--no-tools"]),
+      ...(req.tools === undefined ? [] : req.tools.length ? ["--tools", req.tools.join(",")] : ["--no-tools", "--no-mcp"]),
       "--provider",
       req.model.provider,
       "--model",
@@ -328,6 +347,7 @@ export const piAdapter: HarnessAdapter = {
     const unqualified = judgeVersionFailure(version);
     if (unqualified) return { raw: `[judge error: ${unqualified}]` };
     const args = ["--no-skills", "--no-context-files", "--no-extensions", "--no-session", "--no-tools", "--no-mcp",
+      ...(req.trialContext ? [...trialContextFlags(req.prompt), "--append-system-prompt", "Grade only the supplied material."] : []),
       "--provider", req.model.provider, "--model", req.model.model,
       ...(req.model.thinking ? ["--thinking", req.model.thinking] : []), "--mode", "json", "-p", req.prompt];
     const result = await runPiJson({ args, cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS, piVersion: version,

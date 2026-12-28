@@ -569,3 +569,36 @@ An enrolled Harness evaluation uses one task attempt when its first fresh subjec
 The current task can pause new calls or signal cancellation. Reports distinguish a cancelled run, a partial evaluation and a returned scorecard. An inconclusive cleanup can require reconciliation by the execution owner. Without a participating controller, the existing independent execution path is available.
 
 JEV keeps its separate, explicit session activation and consent. When enabled in an enrolled task, a fresh advice request also needs task admission. Cached advice makes no new provider request. An advice result never settles a product requirement.
+
+## Review a proposed skill change in Pi
+
+Use an isolated, trusted project with an existing authoring brief and `skills/<name>/SKILL.md`. A Bookie proposal is a suggestion. Its text can contain information from the selected source. Review it before allowing copies in this project. Keep the private comparison folder out of releases.
+
+1. Prepare only the selected Bookie inputs and create the proposal with `skill_improvement`. In the interactive terminal run `/skill-harness trial stage <name> <proposal-id>`. This saves one candidate under the displayed directory. The original stays in place.
+2. Have an independent reviewer choose unseen cases after the candidate is frozen. Put the new `specification.yaml` in that directory. Use at most 32 single-turn inline cases including a B-series pressure case. Set `env.tools` to an empty list and include an output check on each case. Use no fixtures, extensions, external references, custom prompts or trace checks.
+3. Review both texts and the new case file before sending them to a provider. Run `/skill-harness pair <name> <proposal-id> --judge provider:model` from an interactive Pi terminal. Choose a separate calibrated judge. The confirmation names the active subject model, the grader and the maximum number of Harness launches. Declining leaves the original untouched and starts no cases.
+4. In a new session, authorize Bookie and prepare the same selected inputs again. Run `/skill-harness trial review <name> <proposal-id>`. Only a strict gain with full coverage, no lost passes and a passing candidate can reach a decision. Check both outputs, calibration and the proposed text yourself. Leave it pending, reject it or approve the exact addition. The local records cannot certify who selected the cases, that they were unseen or that the judge was calibrated.
+5. Use `/skill-harness trial status <name> <proposal-id>` to check the actual source file. Use `/skill-harness trial undo <name> <proposal-id>` to restore its original bytes. Preserve the proposal and decision files for undo. A later edit blocks restoration. An interrupted write can leave a decision with the original file still present. Inspect the status before any new trial.
+
+During a paired comparison, the child Pi processes load one fixed Harness filter with discovery, prompt templates, tools and MCP disabled. The answer uses the selected skill. The grader uses the supplied evaluation material. Neither process adds local profile instructions, Pi documentation paths or workspace paths to its system message. These protections apply to the pair command only. They do not scrub text deliberately included in the selected skill or cases. Use plain questions without a leading `@` or `-` so Pi cannot interpret a case as an attachment or an option.
+
+If a comparison ends early, check the same trial with `/skill-harness trial status <name> <proposal-id>` or `trial review` after restoring the authorized Bookie context. When Pi has a reliable explanation, it shows the original or proposed version, the case number, whether it was answering or grading, and why it stopped. An abrupt exit can leave only an incomplete marker. The diagnostic contains a digest and fixed categories. It omits the prompts, answers and raw provider errors.
+
+An incomplete pair cannot support adoption. Looking at the status or repeating the pair command starts no new cases. A normal failed check still counts as evidence. A missing answer or contradictory grade stops the comparison before another case starts. A local process timeout does not prove that a provider stopped work. The Harness timeout setting is `SKILL_HARNESS_PI_TIMEOUT_MS`.
+
+For a completed pair, the review uses case numbers in the order of your frozen specification. **Check failed** means the output rule stopped the case before grading. **Grade failed** means the separate judge rejected the answer. Review the local evidence before relying on that judgment. A new passing case never cancels out a lost pass.
+
+Answer and grading usage appears separately for each version, in the order input, output, cache read, cache write. A question mark indicates missing or incomplete data. Pi may fill every counter with zero when a provider omits usage. In that case the review marks the affected group unknown. A reported zero for cache reads is still valid when other counters are populated. Zero grades means no grader ran. The review uses saved observations and sends no model requests. It omits case text and private references. Independently supplied runs keep the score summary without inferred usage.
+
+
+### What the comparison can do
+
+Each side uses a separate Harness evaluation in force mode with one repetition. Start with fresh single-turn cases and include `assert.output_matches` on each one. An optional `output_excludes` is supported. The subject receives that side's skill and each test prompt. The grader sees the case, evaluation criteria and answer. The configured providers may process content outside this machine. Harness permits one subject and at most one judge launch per case per side. Providers and Pi may have their own retries and charges.
+
+Both evaluations use normal task admission where available. No tools, MCP, extensions or conversation history are supplied. The private folder contains transcripts and grading evidence. The two sides become available for review together under `pair/complete`. If a deterministic output check fails, the case fails without a model judgment. Harness verifies this against the saved answer. A passing output check still needs a recorded judgment by the selected model.
+
+A second launch stops when an earlier pair exists, including an interrupted attempt. Inspect any incomplete evidence before planning a new trial. There is no automatic retry or adoption.
+
+To review existing Pi evaluations, use a fresh trial directory. Copy the complete force-mode runs to `baseline` and `proposed`. Keep both private. Include the original transcripts, model call records, grader inputs and raw replies. Both runs must use the same model profiles and the same separate grader. Pi checks each answer against the case and checks the saved grade against the exact answer and rubric. A failed output check needs no grade, so the two sides can have different grading costs. Missing or inconsistent evidence blocks adoption. The `trial` commands never start models.
+
+The operation changes one project source file. It grants no installation, release, model, permission or training rights. It assumes a trusted local checkout and reviewer. A person able to rewrite the evidence and local state can also falsify its history.

@@ -26,10 +26,10 @@ import type { ModelRef, RunMode } from "./adapters/types.js";
 
 /**
  * Minimum qualified Pi release. Fresh execution requires Pi >= 1.6.1
- * (exact 1.6.1, higher 1.6.x patches, or newer 1.x minors unless strict mode is set).
+ * Judges require an exact release. Other compatible subjects retain a baseline.
  */
 export const QUALIFIED_PI_VERSION = "1.6.1";
-export const QUALIFIED_PI_VERSIONS = ["1.6.1"] as const;
+export const QUALIFIED_PI_VERSIONS = ["1.6.1", "1.9.0"] as const;
 
 /** Plain `major.minor.patch` only: a prerelease, build metadata, prefix or leading zero is not a release. */
 function releaseParts(version: unknown): [number, number, number] | null {
@@ -50,10 +50,10 @@ export function piQualification(version: string | null): { status: "exact" } | P
     .filter(({ parts }) => parts[0] === ran[0] && parts[1] === ran[1])
     .sort((a, b) => b.parts[2] - a.parts[2])[0] : undefined;
   if (ran && base && ran[2] > base.parts[2]) return { status: "patch", qualified_version: base.version };
-  // Forward-compatible support ONLY for newer 1.x minors above the newest qualified minor (never older unpatched releases like 1.5.1).
-  const maxMinor = Math.max(...QUALIFIED_PI_VERSIONS.map(v => releaseParts(v)![1]));
-  if (ran && ran[0] === 1 && ran[1] > maxMinor && process.env.SKILL_HARNESS_STRICT_PI !== "1") {
-    return { status: "patch", qualified_version: QUALIFIED_PI_VERSIONS[QUALIFIED_PI_VERSIONS.length - 1] };
+  // A new exact release must not change which older baseline a subject used.
+  if (!base && ran?.[0] === 1 && process.env.SKILL_HARNESS_STRICT_PI !== "1") {
+    const prior = QUALIFIED_PI_VERSIONS.filter(v => releaseParts(v)![1] < ran[1]).at(-1);
+    if (prior) return { status: "patch", qualified_version: prior };
   }
   return { status: "unqualified", reason: `Pi ${version ?? "(version unavailable)"} is unqualified; execution requires qualified Pi ${QUALIFIED_PI_VERSIONS.join(" or ")}, or a later patch of the newest listed release in its minor. Subjects also accept newer 1.x minors unless SKILL_HARNESS_STRICT_PI=1` };
 }

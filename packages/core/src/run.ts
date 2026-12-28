@@ -55,6 +55,8 @@ export interface RunOptions {
   timestamp: string; // ISO, injected (Date.now is unavailable in some contexts)
   label?: string | null; // recorded in results.yaml (schema 2)
   onProgress?: (msg: string) => void;
+  /** A bounded caller may stop the pool before more work is admitted. */
+  onRepSettled?: (outcome: Pick<RepOutcome, "verdict" | "suspect">) => void;
   now?: () => string; // ISO clock for journal events (injectable — some hosts restrict wall-clock calls)
   concurrency?: number; // scenarios in flight at once; default 1 (sequential)
   reps?: number; // run each scenario N times (default 1); per-scenario `reps:` overrides
@@ -236,8 +238,12 @@ export async function runSkillModel(opts: RunOptions): Promise<RunSummary> {
       const rep = k;
       const total = repCounts[si];
       owners.push(si);
-      tasks.push(() => runRep(scenario, rep, total, { ...opts, runDir, now, log, armDefinitions, judgeReferences,
-        ...(adapter.name === "pi" ? { expectedPiVersion: harnessCliVersion } : {}) }));
+      tasks.push(async () => {
+        const result = await runRep(scenario, rep, total, { ...opts, runDir, now, log, armDefinitions, judgeReferences,
+          ...(adapter.name === "pi" ? { expectedPiVersion: harnessCliVersion } : {}) });
+        opts.onRepSettled?.({ verdict: result.verdict, suspect: result.suspect });
+        return result;
+      });
     }
   });
   const flat = await runPool(tasks, opts.concurrency ?? 1);

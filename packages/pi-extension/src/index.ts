@@ -24,9 +24,8 @@ export default function (pi: ExtensionAPI): void {
     if (typeof report === "function" && typeof loadedVersion === "string") report({ id: "skill-harness", version: loadedVersion, root: packageRoot });
   });
   const dashboard = createHarnessDashboard(pi, loadedVersion ?? "unknown");
-  registerCommand(pi, assetsDir, dashboard);
+  registerCommand(pi, assetsDir, dashboard, registerImprovement(pi, dashboard));
   registerAuthoring(pi);
-  registerImprovement(pi);
   registerTool(pi, dashboard);
   // Harness tools stay off the first request and are activated when skills become relevant.
   registerHarnessActivation(pi, [join(packageRoot, "SKILL.md")]);

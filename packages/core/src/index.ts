@@ -17,12 +17,19 @@ export * from "./metrics.js";
 export * from "./trends.js";
 export * from "./lint.js";
 export * from "./authoring-preflight.js";
-export * from "./authoring.js";
+export {
+  startAuthoring, readAuthoring, answerAuthoring, stageAuthoringDraft, inspectAuthoring, applyAuthoring,
+  type AuthoringAnswers, type AuthoringQuestion, type AuthoringFile, type AuthoringDraft,
+  type AuthoringChange, type AuthoringState, type AuthoringPreview,
+} from "./authoring.js";
 export * from "./authoring-contract-review.js";
 export * from "./improvement.js";
 export * from "./calibration.js";
 export * from "./diagnose.js";
-export * from "./criterion-dimensions.js";
+export {
+  reportCriterionDimensions, type CriterionDimensionReport, type DimensionGroups, type DimensionRepetition,
+  type DimensionVoteCounts, type ReportedCriterionDimension, type ScenarioDimensionReport,
+} from "./criterion-dimensions.js";
 export * from "./restamp.js";
 export * from "./sources.js";
 export * from "./lift.js";

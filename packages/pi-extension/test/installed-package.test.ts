@@ -13,6 +13,7 @@ describe("published meta-package Pi extension", () => {
     expect(manifest.files).toEqual(expect.arrayContaining([
       "CHANGELOG.md",
       "dist/index.js",
+      "pair-context.mjs",
       "SKILL.md",
       "docs/EVAL-AUTHORING.md",
       "docs/USAGE.md",
@@ -20,6 +21,24 @@ describe("published meta-package Pi extension", () => {
       "assets/report.template.html",
       "assets/report.grade.js",
     ]));
+  });
+
+  it("replaces implicit profile text only in the no-tools evaluation child", async () => {
+    const { default: install } = await import("../../skill-harness/pair-context.mjs");
+    const saved = process.argv;
+    const callbacks = new Map<string, (event: unknown) => {systemPrompt:string}>();
+    const api = { on: (name:string, fn:(event:unknown)=>{systemPrompt:string}) => callbacks.set(name,fn) };
+    try {
+      process.argv = ["node","pi","--system-prompt","Fixed preamble","--append-system-prompt","Fixed skill",
+        "--no-session","--no-mcp","--no-extensions","--no-skills","--no-context-files"];
+      expect(() => install(api)).toThrow(/isolated evaluation/);
+      expect(callbacks.size).toBe(0);
+      process.argv.push("--no-tools");
+      install(api);
+    } finally { process.argv = saved; }
+    expect([...callbacks.keys()]).toEqual(["before_agent_start"]);
+    expect(callbacks.get("before_agent_start")!({systemPrompt:"PRIVATE_SETTINGS <cwd>PRIVATE_PATH</cwd>"}))
+      .toEqual({systemPrompt:"Fixed preamble\n\nFixed skill"});
   });
 
   it("declares a source-backed package entry for every local skill guide", () => {

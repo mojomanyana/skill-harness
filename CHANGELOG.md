@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0-v4.2 - 2026-12-28
+
+- Compare an original and proposed project skill through separately approved Pi evaluations and validate saved answers and grades before offering adoption.
+- Resume interrupted reviews without replaying model calls. Report answer and grading usage separately, including when a failed requirement makes grading unnecessary.
+- Keep paired evaluation prompts isolated from profile instructions and local paths. Bind the reviewed proposal to the current project and provide an explicit undo.
+
 ## 1.2.1 - 2026-12-23
 
 - Refresh the four linked packages and their exact dependency pins for the Principal release. The evaluation engine, scoring rules and public API are unchanged.

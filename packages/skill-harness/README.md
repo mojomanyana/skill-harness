@@ -12,6 +12,8 @@ for compatible subject versions, strict mode and how the Harness records the ver
 
 To use Harness alongside the dashboard and other Pi tools, follow the [Pi ecosystem quickstart](https://github.com/mojomanyana/pi-daddy#start-here).
 
+After freezing a proposed skill, [compare it against the original](docs/USAGE.md#review-a-proposed-skill-change-in-pi) on fresh cases with a separate judge. The comparison requires approval. Adoption and undo remain separate decisions.
+
 ## Install
 
 ```bash
@@ -91,5 +93,5 @@ each other.
 - Repo + full docs: https://github.com/mojomanyana/skill-harness
 - Step-by-step usage: [`docs/USAGE.md`](https://github.com/mojomanyana/skill-harness/blob/main/docs/USAGE.md)
 - CI Action (free spec lint on every PR): `uses: mojomanyana/skill-harness@latest` (or pin a version tag to freeze)
-- Use `skill-harness harvest unresolved-review --out <dir>` to save a fictional test. Other exercises are `repeat-without-evidence`, `change-of-scope` and `failed-verification`. Harvest accepts no conversation, file selector, command or prompt. It writes a test specification only. It never installs a skill or runs a model.
+- Use `skill-harness harvest unresolved-review --out <dir>` to save a fictional test. Other exercises are `repeat-without-evidence`, `change-of-scope`, `failed-verification` and `takeover-resume`. Harvest accepts no conversation, file selector, command or prompt. It writes a test specification only. It never installs a skill or runs a model.
 - Default fast judge resolution reads `models.fast` from `~/.pi/agent/ecosystem.json` when `--judge` is omitted.

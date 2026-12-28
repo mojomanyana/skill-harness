@@ -85,7 +85,7 @@ const packages = [
     workspace: "skill-harness",
     directory: "packages/skill-harness",
     archivePrefix: "skill-harness",
-    staticFiles: ["package.json", "README.md", "CHANGELOG.md", "SKILL.md", "LICENSE", "bin.js", "dist/index.js", "assets/report.template.html", "assets/report.grade.js"],
+    staticFiles: ["package.json", "README.md", "CHANGELOG.md", "SKILL.md", "LICENSE", "bin.js", "pair-context.mjs", "dist/index.js", "assets/report.template.html", "assets/report.grade.js"],
     internalDependencies: ["@skill-harness/cli"],
     inventoryRoots: [{ path: "docs", exact: ["EVAL-AUTHORING.md", "USAGE.md", "MODEL-PROFILES.md"] }],
     modes: { "bin.js": 0o755 },
