@@ -68,6 +68,42 @@ describe("piAdapter.runStructured", () => {
     expect(spawnCalls).toHaveLength(1);
     expect(spawnCalls[0]).toEqual(expect.arrayContaining(["--mode", "json", "--no-session", "--skill"]));
     expect(result.traces).toHaveLength(1);
+    expect(spawnCalls[0]).not.toContain("--extension");
+  });
+
+  it("only a paired subject and grader receive the fixed no-tools context filter", async () => {
+    const model = { provider: "fixture", model: "subject" };
+    const single = { skillDir: skill(), model, mode: "force" as const, turns: ["Check a fictional example."], cwd: tmpdir(), tools: [] };
+    streams.push(...Array(4).fill(settledFixture("single-turn.jsonl")));
+    await piAdapter.runStructured!({ ...single, trialContext: true });
+    const grade = { model: { ...model, model: "judge" }, cwd: tmpdir(), prompt: "Evaluate that example." };
+    await piAdapter.judgeStructured!({ ...grade, trialContext: true });
+    await piAdapter.runStructured!(single);
+    await piAdapter.judgeStructured!(grade);
+    expect(spawnCalls).toHaveLength(4);
+    for (const args of spawnCalls.slice(0, 2)) {
+      expect(args).toEqual(expect.arrayContaining(["--no-prompt-templates","--no-tools","--no-skills","--no-context-files",
+        "--no-session","--no-mcp","--no-extensions","--extension","--system-prompt","--append-system-prompt"]));
+      expect(args.filter(flag => flag === "--extension")).toHaveLength(1);
+      expect(args[args.indexOf("--extension")+1]).toMatch(/pair-context\.mjs$/);
+    }
+    expect(spawnCalls[0][spawnCalls[0].indexOf("--append-system-prompt")+1]).toBe(readFileSync(join(single.skillDir,"SKILL.md"),"utf8"));
+    expect(spawnCalls[1].join(" ")).not.toContain("## Demo");
+    for (const args of spawnCalls.slice(2)) {
+      expect(args).not.toContain("--extension");
+      expect(args).not.toContain("--system-prompt");
+    }
+  });
+
+  it("refuses ambient tools, extensions, overrides or argument expansion in an isolated pair", async () => {
+    const model = {provider:"fixture",model:"subject"};
+    const single = {skillDir:skill(),model,mode:"force" as const,turns:["Check the case."],cwd:tmpdir(),tools:[],trialContext:true as const};
+    for (const change of [{tools:["read"]},{extensions:["side.js"]},{systemPromptFile:"else.md"},{turns:["1","2"]},
+        {armEnv:{EXAMPLE:"other"}},{turns:["@outside"]},{turns:["--version"]}]) {
+      await expect(piAdapter.runStructured!({...single,...change})).rejects.toThrow();
+    }
+    await expect(piAdapter.judgeStructured!({model,cwd:tmpdir(),prompt:"@private",trialContext:true})).rejects.toThrow();
+    expect(spawnCalls).toHaveLength(0);
   });
 
   it("uses one session dir and -c on every turn after the first", async () => {

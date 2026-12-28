@@ -2,8 +2,8 @@
 
 ## Current candidate
 
-- Source release target: `1.2.1`
-- Intended stable tag: `v1.2.1`
+- Source release target: `1.3.0-v4.2`
+- Intended Git tag: `v1.3.0-v4.2`
 - These fields describe the source candidate only. Verify npm dist-tags and GitHub
   releases directly before making or reporting any live registry claim.
 - Release-pack toolchain: Node `v20.20.2`, npm `10.8.2`

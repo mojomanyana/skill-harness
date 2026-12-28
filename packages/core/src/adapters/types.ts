@@ -85,6 +85,8 @@ export interface PromptProvenance {
 }
 
 export interface RunReq {
+  /** Fixed context for a single forced comparison case with tools disabled. */
+  trialContext?: true;
   skillDir: string; // abs path to the skill (for --skill / reading SKILL.md)
   model: ModelRef; // provider + model id
   mode: RunMode;
@@ -129,6 +131,8 @@ export interface RunReq {
 
 /** A judge request: single prompt, no skills, no session. */
 export interface JudgeReq {
+  /** Same prompt isolation as the corresponding subject. */
+  trialContext?: true;
   model: ModelRef;
   prompt: string;
   cwd: string;

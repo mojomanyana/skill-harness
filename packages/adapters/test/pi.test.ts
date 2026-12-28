@@ -34,7 +34,7 @@ describe("pi adapter nested-run safety", () => {
     await piAdapter.run({ ...req, tools: ["read", "grep"] });
     expect(mockedExec.mock.calls[0][1]).toEqual(expect.arrayContaining(["--tools", "read,grep"]));
     await piAdapter.run({ ...req, tools: [] });
-    expect(mockedExec.mock.calls[1][1]).toContain("--no-tools");
+    expect(mockedExec.mock.calls[1][1]).toEqual(expect.arrayContaining(["--no-tools", "--no-mcp"]));
     await piAdapter.run(req);
     expect(mockedExec.mock.calls[2][1]).not.toContain("--tools");
     expect(mockedExec.mock.calls[2][1]).not.toContain("--no-tools");

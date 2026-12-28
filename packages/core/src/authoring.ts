@@ -101,7 +101,7 @@ function readOptional(path: string): string | null {
 function stateDir(root: string, name: string): string {
   return join(resolve(root), ".skill-harness", "authoring", safeName(name));
 }
-function writeAtomic(path: string, content: string): void {
+export function writeAtomic(path: string, content: string, expectedHash?: string): void {
   noLinks(path);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = join(dirname(path), `.authoring-${randomUUID()}.tmp`);
@@ -109,6 +109,7 @@ function writeAtomic(path: string, content: string): void {
     const mode = existsSync(path) ? lstatSync(path).mode & 0o777 : 0o600;
     writeFileSync(temporary, content, { flag: "wx", mode });
     noLinks(path);
+    if (expectedHash && (lstatSync(path).nlink !== 1 || hash(readOptional(path) ?? "") !== expectedHash)) throw Error("Skill changed before replacement");
     renameSync(temporary, path);
   } finally { if (existsSync(temporary)) rmSync(temporary); }
 }

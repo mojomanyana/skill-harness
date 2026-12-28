@@ -38,9 +38,12 @@ export interface NativeClassifierModel {
   [key: string]: unknown;
 }
 export interface CmdCtx {
+  mode?: string;
+  isProjectTrusted?(): boolean;
   signal?: AbortSignal;
   model?: { provider: string; id: string };
   modelRegistry?: {
+    find?(provider: string, model: string): { id: string; provider: string; api?: string; baseUrl?: string } | undefined;
     getProviderAuthStatus?(provider: string): { configured: boolean };
     getApiKeyForProvider?(provider: string): Promise<string | undefined>;
     getModelsOfType?(type: "classifier"): readonly NativeClassifierModel[];
@@ -229,10 +232,11 @@ export function closeReview(): void {
   reviewHandle = null;
 }
 
-export function registerCommand(pi: ExtensionAPI, assetsDir?: string, dashboard?: HarnessDashboard): void {
+export function registerCommand(pi: ExtensionAPI, assetsDir?: string, dashboard?: HarnessDashboard, trial?: (args: string, ctx: CmdCtx) => Promise<void>): void {
   pi.registerCommand("skill-harness", {
     description: "Create a skill with Pi, author evaluations, run, judge, and review",
     handler: async (args, ctx) => {
+      if (trial && /^(trial|pair)(?:\s|$)/.test(args.trim())) return trial(args, ctx);
       if (/^(?:create|author)(?:\s|$)/.test(args.trim())) return handleAuthoringCommand(pi, args, ctx);
       const h = await handleSkillCheck(args, ctx, { assetsDir, dashboard });
       if (h) { reviewHandle?.close(); reviewHandle = h; } // keep the latest review server for shutdown cleanup

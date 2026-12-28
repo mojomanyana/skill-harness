@@ -16,7 +16,7 @@ const NOTE = "Pi 1.6.2: patch of qualified 1.6.x (qualified: 1.6.1)";
 
 describe("Pi qualification rule", () => {
   it("is pinned to the list these cases were written for", () => {
-    expect([...QUALIFIED_PI_VERSIONS]).toEqual(["1.6.1"]);
+    expect([...QUALIFIED_PI_VERSIONS]).toEqual(["1.6.1", "1.9.0"]);
   });
 
   it.each(QUALIFIED_PI_VERSIONS)("exactly listed %s is qualified", (version) => {
@@ -27,7 +27,10 @@ describe("Pi qualification rule", () => {
   it.each([
     ["1.6.2", "1.6.1"],
     ["1.6.10", "1.6.1"], // numeric, not text order
-    ["1.7.0", "1.6.1"], // forward-compatible newer 1.x minor
+    ["1.7.0", "1.6.1"],
+    ["1.8.9", "1.6.1"],
+    ["1.9.1", "1.9.0"],
+    ["1.10.0", "1.9.0"],
   ])("higher patch/minor %s passes, flagged as riding on %s", (version, qualified) => {
     expect(piQualification(version)).toEqual({ status: "patch", qualified_version: qualified });
     expect(piQualificationFailure(version)).toBeNull();

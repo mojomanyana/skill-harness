@@ -16,7 +16,7 @@ grade movement is two runs already committed to a public repo. Re-record it with
 ## Pi qualification
 
 Run `skill-harness --help` to list the exact Pi releases qualified by your installed
-Harness. Subjects and judges can use any listed release. Subjects can also use a
+Harness. The exact releases for this build are 1.6.1 and 1.9.0. Subjects and judges can use any listed release. Subjects can also use a
 later patch of the highest qualified release in its minor, or a newer 1.x minor.
 Set `SKILL_HARNESS_STRICT_PI=1` to disable the newer-minor allowance. Judges
 always require an exact qualified release.
@@ -788,12 +788,21 @@ Adding another harness is the one extension point: implement `HarnessAdapter`
 
 ## Fictional exercises & ecosystem defaults
 
-Use `skill-harness harvest unresolved-review --out <dir>` to save a fictional test. Other exercises are `repeat-without-evidence`, `change-of-scope` and `failed-verification`. Harvest accepts no conversation, file selector, command or prompt. It writes a test specification only. It never installs a skill or runs a model.
+Use `skill-harness harvest unresolved-review --out <dir>` to save a fictional test. Other exercises are `repeat-without-evidence`, `change-of-scope`, `takeover-resume` and `failed-verification`. Harvest accepts no conversation, file selector, command or prompt. It writes a test specification only. It never installs a skill or runs a model.
 
 - **Default fast judge via `~/.pi/agent/ecosystem.json`:** `defaultJudge()` resolves `models.fast` and `modelFallbacks.fast` from `~/.pi/agent/ecosystem.json` when no explicit `--judge` or env override is set, preferring a non-metered provider (such as `openai-codex` OAuth or local runtimes) unless metered judging is explicitly opted in.
 - **Parallel-by-default & cross-OS:** CLI defaults to `--parallel 4`, resolves Windows `pi.cmd` shims natively, qualifies Pi `1.6.0` (plus forward-compatible 1.x subject minors), and uses contextual deferred tool activation inside Pi.
 
 ## Selected lessons and improvement proposals
+
+After Pi Daddy checks an invented Harvest exercise in a trusted interactive session,
+use `skill_improvement` with action `practice`, an existing project skill name
+and one selected Bookie context reference. The latest checked exercise offers one
+fixed rule for confirmation. The offer expires when the session, branch or model changes.
+A proposal stores the rule, its boundaries and evidence identity. The source text and
+practice prompt stay out. Compare on fresh cases before deciding. An exact practice
+prompt cannot serve as a trial case. The reviewer must still assess independence.
+
 
 When Bookie is loaded, `skill_improvement` can turn one explicitly selected lesson
 into a proposal for an existing `skill_author` project. Supply its exact context or
@@ -808,6 +817,8 @@ text. Re-resolve the selected source before using a stored proposal. A source di
 is evidence identity, not acceptance. Continue the existing draft, calibration,
 comparison and explicit adoption workflow. Reuse saved answers or judgments only
 when their exact dependencies still match. Nothing is designated for training.
+
+[Run a paired comparison](docs/USAGE.md#review-a-proposed-skill-change-in-pi) after an independent reviewer supplies new cases. A separate confirmation covers the models and possible charges. The original stays in place until you review both results and approve the exact change.
 
 If Bookie is missing or refuses the source, this tool records nothing. Ordinary
 authoring from the user's supplied idea continues without Bookie, Daddy or Principal.

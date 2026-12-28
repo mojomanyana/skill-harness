@@ -825,7 +825,7 @@ export function help(): string {
   In Pi: /skill-harness create <idea>             guided skill + optional agent + eval creation
   suggest <skill>    --skills <root> [--model prov:model] [--force]  LLM-draft a spec from SKILL.md (spends tokens)
   harvest <exercise> --out <dir> [--json]  save a fictional test without reading a conversation
-    repeat-without-evidence | unresolved-review | change-of-scope | failed-verification
+    repeat-without-evidence | unresolved-review | change-of-scope | failed-verification | takeover-resume
   list   --skills <root>                        discovered skills + spec status (${free("list")})
   lint   <skill|all> --skills <root>           validate specs/fixtures + results-consistency (${free("lint")}; CI gate; exits non-zero on findings)
   coverage <skill|all> --skills <root> [--strict]   which instruction sections have a declared test (${free("coverage")})

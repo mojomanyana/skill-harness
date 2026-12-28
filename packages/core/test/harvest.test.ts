@@ -2,10 +2,10 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { harvestExercise, readHarvestExercise } from "../src/harvest.js";
+import { harvestExercise, readHarvestExercise, isPracticePrompt, harvestGuidance } from "../src/harvest.js";
 import { lintSkill } from "../src/lint.js";
 
-const ids = ["repeat-without-evidence", "unresolved-review", "change-of-scope", "failed-verification"];
+const ids = ["repeat-without-evidence", "unresolved-review", "change-of-scope", "failed-verification", "takeover-resume"];
 let root: string;
 beforeEach(() => { root = mkdtempSync(join(realpathSync.native(tmpdir()), "exercise-")); });
 afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
@@ -17,6 +17,9 @@ describe("fictional exercises", () => {
     const scenario = readHarvestExercise(id, first.specPath);
     expect(scenario.id).toBe(id);
     expect(scenario.turns).toHaveLength(1);
+    expect(isPracticePrompt("  " + scenario.turns[0].toUpperCase())).toBe(true);
+    expect(isPracticePrompt("A genuinely different task")).toBe(false);
+    expect(harvestGuidance(id)?.change).toBe(scenario.checklist?.[0]);
     expect(scenario.critical).toBe(true);
     expect(scenario.checklist?.length).toBeGreaterThan(0);
     expect(readdirSync(join(root, id))).toEqual(["tests"]);

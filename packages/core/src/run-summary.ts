@@ -36,6 +36,8 @@ function usageCoverage(calls: ModelCallObservation[], expected: number | null) {
   const counters = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
   return {
     recordedInvocations: calls.length,
+    // Pi may emit a full set of zero counters for an unmetered response.
+    zeroOnlyInvocations: calls.filter(call => counters.every(key => call.usage[key] === 0)).length,
     expectedInvocations: expected,
     completeInvocationCoverage: expected !== null && calls.length === expected,
     // Report a subtotal with its coverage. Missing/error calls can still have usage.
