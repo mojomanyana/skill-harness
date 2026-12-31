@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import type { Spec, Scenario } from "./spec.js";
 import type { HarnessAdapter, ModelRef } from "./adapters/types.js";
 import { parseModelRef, sameModelProfile } from "./adapters/types.js";
-import { notShownToJudge, prepareJudgePrompt, resolveJudgeReferences, type JudgeReference, formatJudgeRawReplies, judgeInWorkspace } from "./grade.js";
+import { failedCheck, notShownToJudge, prepareJudgePrompt, resolveJudgeReferences, type JudgeReference, formatJudgeRawReplies, judgeInWorkspace } from "./grade.js";
 import {
   findTranscriptFiles, judgeRawPath, repIndexOf, readResults, writeResults, effectiveThreshold, tracePath, diffPath,
   scoreContextFor, rebuildScenarioResult, mergeScenarioMetrics, carryRepObjectives,
@@ -131,6 +131,12 @@ export async function judgeOneRep(opts: {
     const reason = `execution evidence: ${opts.execution.reason}`;
     appendJournal(runDir, { event: "judge-verdict", ts: now(), id: scenario.id, verdict: "ERROR", reason, suspect: false, ...repField });
     return { verdict: "ERROR", reason, suspect: false, objective: opts.objective,
+      metrics: { wall_time_ms: Math.max(0, Math.round(performance.now() - startedAt)), judge_calls: 0, judge_rejudge_calls: 0 } };
+  }
+  const failed = scenario.mode === "seeded" ? failedCheck(transcript) : null;
+  if (failed) {
+    appendJournal(runDir, { event: "judge-verdict", ts: now(), id: scenario.id, ...failed, suspect: false, ...repField });
+    return { ...failed, suspect: false, objective: opts.objective,
       metrics: { wall_time_ms: Math.max(0, Math.round(performance.now() - startedAt)), judge_calls: 0, judge_rejudge_calls: 0 } };
   }
   const prompt = prepareJudgePrompt({ skill: spec.skill, persona: spec.judge_persona, scenario, transcript, execution: opts.execution, references: opts.references }, specDir);

@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import type { Scenario } from "./spec.js";
 import type { HarnessAdapter, ModelRef } from "./adapters/types.js";
 import type { Verdict } from "./score.js";
@@ -6,6 +7,7 @@ import { completeCriterionVotes, type CriterionVote } from "./results.js";
 import { unavailableExecution, type JudgeExecutionFacts } from "./judge-evidence.js";
 import { resolveJudgeReferences, type JudgeReference } from "./judge-references.js";
 export { resolveJudgeReferences, type JudgeReference } from "./judge-references.js";
+import { redactText } from "./redaction.js";
 import { firstChars, lastChars } from "./util/text.js";
 import { throwIfProcessAborted } from "./util/process.js";
 
@@ -40,6 +42,24 @@ function transcriptForJudge(transcript: string): { text: string; left: number[] 
     return `${start}\n[… ${left.at(-1)} characters of the test output left out. Do not treat anything in this gap as absent — it was not shown to you. …]\n${end}`;
   });
   return { text: transcript.slice(0, from) + checks.join("\n") + transcript.slice(to), left };
+}
+
+/** A check that failed or could not run, as runSeeded writes it: two spaces in front (what the tests printed has four). */
+const FAILED_CHECK_RE = /^ {2}(?:staged diff|vitest run|post_test|diff_contains|diff_excludes)(?: "(?:[^"\\]|\\.)*")?: (ERROR|FAIL|MISSING|PRESENT)\b/;
+
+/**
+ * The checks of a seeded case outrank the judge: `run` does not ask it when one of
+ * them failed, and no later `grade` may turn that into a PASS.
+ */
+export function failedCheck(transcript: string): { verdict: "ERROR" | "FAIL"; reason: string } | null {
+  const diffAt = transcript.lastIndexOf(`\n${STAGED_DIFF_HEADING}\n`), to = diffAt < 0 ? transcript.length : diffAt;
+  const from = transcript.lastIndexOf("\n=== SEEDED GATES ===\n", to);
+  if (from < 0) return null;
+  const failed = transcript.slice(from, to).split("\n").filter((line) => FAILED_CHECK_RE.test(line));
+  // `regate` writes these lines anew and does not know why a change was not saved.
+  if (transcript.startsWith(`\n${STAGED_DIFF_HEADING}\n  (not captured`, to)) failed.push("  staged diff: ERROR (not captured)");
+  const error = failed.find((line) => FAILED_CHECK_RE.exec(line)![1] === "ERROR");
+  return failed.length === 0 ? null : { verdict: error ? "ERROR" : "FAIL", reason: (error ?? failed[0]).trim() };
 }
 
 /**
@@ -313,7 +333,10 @@ export async function gradeTranscript(
 
     // Pi adapter failures are infrastructure errors, not malformed model votes.
     if (/^\[judge error:/i.test(raw.trim())) {
-      const all = raw.trim().replace(/\s+/g, " ");
+      // This goes into results.yaml, which users commit: without keys and the home folder,
+      // which stands in the lines of a stack with forward slashes also on Windows.
+      const home = homedir();
+      const all = redactText(redactText(raw.trim(), home), home.replaceAll("\\", "/")).replace(/\s+/g, " ");
       // The reason of a failure usually stands at its end.
       const snippet = all.length <= 4_000 ? all
         : `${firstChars(all, 2_000)} … (${all.length - 4_000} characters left out; the whole answer is in the saved judge reply) … ${lastChars(all, 2_000)}`;

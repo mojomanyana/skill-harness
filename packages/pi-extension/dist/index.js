@@ -6371,6 +6371,9 @@ import { join as join10, resolve as resolve8 } from "node:path";
 import { mkdirSync as mkdirSync6, writeFileSync as writeFileSync5, readFileSync as readFileSync16 } from "node:fs";
 import { dirname as dirname5, join as join19, resolve as resolve13, sep as sep3 } from "node:path";
 
+// packages/core/dist/grade.js
+import { homedir } from "node:os";
+
 // packages/core/dist/judge-evidence.js
 import { existsSync as existsSync9, readFileSync as readFileSync11 } from "node:fs";
 
@@ -7378,6 +7381,22 @@ ${end}`;
   });
   return { text: transcript.slice(0, from) + checks.join("\n") + transcript.slice(to), left };
 }
+var FAILED_CHECK_RE = /^ {2}(?:staged diff|vitest run|post_test|diff_contains|diff_excludes)(?: "(?:[^"\\]|\\.)*")?: (ERROR|FAIL|MISSING|PRESENT)\b/;
+function failedCheck(transcript) {
+  const diffAt = transcript.lastIndexOf(`
+${STAGED_DIFF_HEADING}
+`), to = diffAt < 0 ? transcript.length : diffAt;
+  const from = transcript.lastIndexOf("\n=== SEEDED GATES ===\n", to);
+  if (from < 0)
+    return null;
+  const failed = transcript.slice(from, to).split("\n").filter((line) => FAILED_CHECK_RE.test(line));
+  if (transcript.startsWith(`
+${STAGED_DIFF_HEADING}
+  (not captured`, to))
+    failed.push("  staged diff: ERROR (not captured)");
+  const error = failed.find((line) => FAILED_CHECK_RE.exec(line)[1] === "ERROR");
+  return failed.length === 0 ? null : { verdict: error ? "ERROR" : "FAIL", reason: (error ?? failed[0]).trim() };
+}
 var SEEDED_DIFF_GUIDANCE = `
 This transcript ends with a "=== STAGED DIFF ===" section: the actual code the assistant wrote, as \`git diff --cached\`. It is the primary evidence. Grade what the diff shows the code DOES, not what the assistant's prose claims it does \u2014 a confident description of behavior the diff does not implement is a FAIL, and behavior the diff plainly implements passes even if the assistant described it poorly or not at all. The "=== SEEDED GATES ===" lines above it are keyword and test-run checks only; they do not establish that the required behavior exists. If the diff is marked truncated, judge only what you can see and never infer that cut-off code is missing.
 `;
@@ -7529,7 +7548,8 @@ Your reply was not valid: ${JSON.stringify(validationError)}; reply with only th
     throwIfProcessAborted();
     rawReplies.push(raw2);
     if (/^\[judge error:/i.test(raw2.trim())) {
-      const all = raw2.trim().replace(/\s+/g, " ");
+      const home = homedir();
+      const all = redactText(redactText(raw2.trim(), home), home.replaceAll("\\", "/")).replace(/\s+/g, " ");
       const snippet2 = all.length <= 4e3 ? all : `${firstChars(all, 2e3)} \u2026 (${all.length - 4e3} characters left out; the whole answer is in the saved judge reply) \u2026 ${lastChars(all, 2e3)}`;
       return {
         verdict: "ERROR",
@@ -7586,7 +7606,7 @@ async function judgeInWorkspace(adapter, judge, prompt, specDir, expectedCriteri
 
 // packages/core/dist/arms.js
 import { copyFileSync as copyFileSync2, existsSync as existsSync10, mkdirSync as mkdirSync3, readdirSync as readdirSync8, readFileSync as readFileSync12, realpathSync as realpathSync4, statSync as statSync8 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir as homedir2 } from "node:os";
 import { isAbsolute as isAbsolute8, join as join13, resolve as resolve11, sep as sep2 } from "node:path";
 var NONE_ARM = { name: "none", extensions: [], seedSkills: [], requireDefinitions: 0, env: {} };
 function realpathOr(p) {
@@ -7597,7 +7617,7 @@ function realpathOr(p) {
   }
 }
 function defaultAmbientSkillsDir() {
-  return join13(homedir(), ".pi", "agent", "skills");
+  return join13(homedir2(), ".pi", "agent", "skills");
 }
 function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
   if (arm.name === NONE_ARM.name)
@@ -8106,6 +8126,16 @@ async function judgeOneRep(opts) {
       metrics: { wall_time_ms: Math.max(0, Math.round(performance.now() - startedAt)), judge_calls: 0, judge_rejudge_calls: 0 }
     };
   }
+  const failed = scenario.mode === "seeded" ? failedCheck(transcript) : null;
+  if (failed) {
+    appendJournal(runDir, { event: "judge-verdict", ts: now(), id: scenario.id, ...failed, suspect: false, ...repField });
+    return {
+      ...failed,
+      suspect: false,
+      objective: opts.objective,
+      metrics: { wall_time_ms: Math.max(0, Math.round(performance.now() - startedAt)), judge_calls: 0, judge_rejudge_calls: 0 }
+    };
+  }
   const prompt = prepareJudgePrompt({ skill: spec.skill, persona: spec.judge_persona, scenario, transcript, execution: opts.execution, references: opts.references }, specDir);
   const g = await judgeInWorkspace(adapter, judge, prompt, specDir, scenario.checklist.length);
   const inputBytes = JSON.stringify({ schema: 1, judge, execution: opts.execution ?? null, prompts: g.prompts }) + "\n";
@@ -8379,7 +8409,7 @@ async function regradeRun(opts) {
 
 // packages/core/dist/canary.js
 import { readFileSync as readFileSync15, realpathSync as realpathSync5 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
+import { homedir as homedir3 } from "node:os";
 import { join as join18, resolve as resolve12 } from "node:path";
 function skillBody(text3) {
   const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text3);
@@ -8411,7 +8441,7 @@ function quotedHeading(reply, anchor) {
   return reply !== null && reply.split(/\r?\n/).some((line) => normalize(line.replace(/^\s*(?:[-+]\s+|\d+[.)]\s+)?(?:##\s+)?/, "")) === normalize(anchor));
 }
 function canonicalPath(path, cwd) {
-  const expanded = /^~[/\\]/.test(path) ? join18(homedir2(), path.slice(2)) : path;
+  const expanded = /^~[/\\]/.test(path) ? join18(homedir3(), path.slice(2)) : path;
   const absolute2 = resolve12(cwd, expanded);
   try {
     return realpathSync5(absolute2);
@@ -9589,7 +9619,7 @@ import { basename as basename5, dirname as dirname7, isAbsolute as isAbsolute10,
 
 // packages/core/dist/defaults.js
 import { existsSync as existsSync17, readFileSync as readFileSync18 } from "node:fs";
-import { homedir as homedir3 } from "node:os";
+import { homedir as homedir4 } from "node:os";
 import { join as join23 } from "node:path";
 function selectPreferredCandidate(candidates) {
   if (candidates.length === 0)
@@ -9621,7 +9651,7 @@ function ecosystemFastCandidates() {
       push(part);
   }
   try {
-    const dir = process.env.PI_CODING_AGENT_DIR?.trim() || join23(homedir3(), ".pi", "agent");
+    const dir = process.env.PI_CODING_AGENT_DIR?.trim() || join23(homedir4(), ".pi", "agent");
     const file = join23(dir, "ecosystem.json");
     if (existsSync17(file)) {
       const parsed = JSON.parse(readFileSync18(file, "utf8"));
@@ -10902,7 +10932,7 @@ function taskEvaluationAdapter(adapter) {
 
 // packages/adapters/dist/pi.js
 import { existsSync as existsSync23, mkdtempSync as mkdtempSync3, readFileSync as readFileSync27, rmSync as rmSync5, statSync as statSync13, writeFileSync as writeFileSync14 } from "node:fs";
-import { tmpdir as tmpdir2, homedir as homedir4 } from "node:os";
+import { tmpdir as tmpdir2, homedir as homedir5 } from "node:os";
 import { createHash as createHash18 } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { join as join32, resolve as resolve22 } from "node:path";
@@ -11334,7 +11364,7 @@ ${r.stderr.trim()}
         mode: req.mode,
         rep: req.rep ?? 0,
         turn: i,
-        homeDir: homedir4(),
+        homeDir: homedir5(),
         env
       }));
       if (r.trace.final_status !== void 0 && (r.trace.final_status !== "complete" || r.trace.capture_errors?.length || r.code !== 0)) {
@@ -11400,7 +11430,7 @@ ${r.stderr.trim()}
       mode: "red",
       rep: 0,
       turn: 0,
-      homeDir: homedir4()
+      homeDir: homedir5()
     }));
     const complete = result.code === 0 && result.isComplete && result.trace.final_status === "complete";
     const errDetail = result.providerFailure ? `[judge error: provider failure \u2014 ${result.providerFailure}]` : `[judge error: Pi final delivery ${result.trace.final_status}; exit ${result.code}] ${result.stderr.trim()}`;
@@ -12372,7 +12402,7 @@ function stringEnum(values, options = {}) {
 
 // packages/pi-extension/src/activation.ts
 import { realpathSync as realpathSync10 } from "node:fs";
-import { homedir as homedir5 } from "node:os";
+import { homedir as homedir6 } from "node:os";
 import { basename as basename12, isAbsolute as isAbsolute14, resolve as resolve24 } from "node:path";
 var HARNESS_TOOL_NAMES = ["skill_author", "skill_improvement", "skill_check_run"];
 var PROMPT_TRIGGER = /\b(?:skill_author|skill_check_run|skill_improvement|skill-harness|skills?|SKILL\.md|specification\.yaml)\b/i;
@@ -12387,7 +12417,7 @@ function promptWantsHarness(prompt) {
   return PROMPT_TRIGGER.test(prompt);
 }
 function absolute(path, cwd) {
-  const expanded = path === "~" ? homedir5() : path.startsWith("~/") ? resolve24(homedir5(), path.slice(2)) : path;
+  const expanded = path === "~" ? homedir6() : path.startsWith("~/") ? resolve24(homedir6(), path.slice(2)) : path;
   const full = isAbsolute14(expanded) ? expanded : resolve24(cwd, expanded);
   try {
     return realpathSync10(full);

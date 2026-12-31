@@ -211,7 +211,7 @@ freshness hashes. See [evaluation reporting](docs/EVAL-AUTHORING.md#report-what-
 ### Seeded gates (`assert`)
 
 All four seeded gates are optional. Each one that fails makes the scenario a FAIL without
-spending a judge call. They are independent in effect, with one cross-check at
+spending a judge call, also in a later `grade`. They are independent in effect, with one cross-check at
 parse time: a needle listed in both `diff_contains` and `diff_excludes` is
 rejected as an authoring error, since that gate could never pass.
 

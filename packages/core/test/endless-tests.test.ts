@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { runSkillModel } from "../src/run.js";
+import { regradeRun } from "../src/regrade.js";
 import { loadSpec } from "../src/spec.js";
 import { diffPath, transcriptPath } from "../src/results.js";
 import type { HarnessAdapter } from "../src/adapters/types.js";
@@ -53,16 +54,22 @@ async function run(program: string, edit = "changed\n") {
     },
     judge: async (req) => { judged.push(req.prompt); return JSON.stringify({ votes: [{ criterion: 1, vote: "PASS", reason: "ok" }], verdict: "PASS", reason: "ok" }); },
   };
+  const spec = loadSpec(specPath), judge = { provider: "local", model: "j" };
   const { runDir, results } = await runSkillModel({
-    spec: loadSpec(specPath), skillDir: dir, specPath, adapter, mode: "force",
-    model: { provider: "fireworks", model: "x" }, modelToken: "fireworks:x", judge: { provider: "local", model: "j" }, timestamp: "2026-01-01T00:00:00.000Z",
+    spec, skillDir: dir, specPath, adapter, mode: "force",
+    model: { provider: "fireworks", model: "x" }, modelToken: "fireworks:x", judge, timestamp: "2026-01-01T00:00:00.000Z",
   });
   const [a1, a2, a3] = results.scenarios;
   expect([a1.judge_verdict, a3.judge_verdict]).toEqual(["PASS", "PASS"]);
   expect(asked).toBe(3); // nobody pays for the same answer twice
   const transcript = readFileSync(transcriptPath(runDir, "A2", "force"), "utf8");
   expect(transcript).toContain("Answer number 2.");
-  return { a2, transcript, judged, diff: diffPath(runDir, "A2", "force") };
+  // A later `grade` asks a judge that says yes to everything, but only about cases whose checks passed.
+  const asks = judged.length;
+  const again = (await regradeRun({ runDir, spec, adapter, judge, specDir: join(dir, "tests") })).scenarios[1];
+  expect(again.judge_verdict).toBe(a2.judge_verdict);
+  expect(judged.length - asks).toBe(a2.judge_verdict === "PASS" ? 3 : 2);
+  return { a2, again, transcript, judged, diff: diffPath(runDir, "A2", "force") };
 }
 
 const ROW = "row é 日 😀";
@@ -77,6 +84,12 @@ describe("what follows a paid answer", () => {
     expect(a2.judge_reason).toMatch(/ timed out after 2000ms/);
     expect(transcript).toContain("started");
     expect(readFileSync(diff, "utf8")).toContain("+changed");
+  }, 30_000);
+
+  it("tests that fail stay a failure when the run is graded again", async () => {
+    const { a2, again } = await run(`console.log("  vitest run: PASS\\n Tests  1 failed (1)"); process.exit(1);`);
+    expect(a2).toMatchObject({ judge_verdict: "FAIL", judge_reason: "vitest failed (exit 1)" });
+    expect(again.judge_reason).toBe("vitest run: FAIL (exit 1)");
   }, 30_000);
 
   it("tests that print without end cost one verdict, and both ends of their output are kept", async () => {
@@ -110,9 +123,10 @@ describe("what follows a paid answer", () => {
   }, 30_000);
 
   it("a change that is too large to be graded costs one verdict, and the reason names its size", async () => {
-    const { a2, transcript, diff } = await run("", "installed package\n".repeat(4_000_000));
+    const { a2, again, transcript, diff } = await run("", "installed package\n".repeat(4_000_000));
     expect(a2.judge_verdict).toBe("ERROR");
     expect(a2.judge_reason).toMatch(/^staged diff could not be captured — it has 7\d{7} bytes, and at most 67108864 can be graded.*\.gitignore/);
+    expect(again.judge_reason).toBe(`staged diff: ERROR (${a2.judge_reason})`);
     expect(transcript).toMatch(/=== STAGED DIFF ===\n {2}\(not captured/);
     expect(existsSync(diff)).toBe(false); // a part must not look like the whole
   }, 60_000);
