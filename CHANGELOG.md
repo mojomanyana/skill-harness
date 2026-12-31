@@ -1,18 +1,28 @@
 # Changelog
 
-## Unreleased
+## 1.3.0-v4.3 - 2026-12-31
 
-- Long texts reach the judge and the tested model whole. A prompt or a skill that does not fit on a command line goes through standard input or a file. The judge gets up to 1,000 tool calls (before: 32), 4 MiB of reference text (64 KiB) and 400,000 bytes of a code change (64,000).
-- When the judge saw only a part of a run, the result says so beside the verdict, also when the scenario passed: in the scorecard, after `grade` and `regate`, and on the review page.
-- Saved traces keep long arguments of tool calls, so a check of a long handoff no longer fails because the trace was cut.
-- A run that prints a lot or looks at pictures no longer stops the whole evaluation. Pi's error output is kept with its end, where the reason stands.
-- Tests of a model's code that hang or print without end, and a change above 64 MiB, cost the verdict of that one case. Before, the whole evaluation ended or the model was asked and paid twice. On Windows a program that is stopped ends with everything it started.
-- The judge reads both ends of very long test output, and the result says what was left out.
-- A fixture with 10,000 files no longer fails on Windows because Git remarks on the line ends of each file.
+### Evaluations
+
+- Long texts reach the tested model and the judge whole. A prompt or a skill that does not fit on a command line goes through standard input or a file.
+- The judge gets a list of up to 1,000 tool calls (before: 32), 4 MiB of reference text (before: 64 KiB) and 400,000 bytes of a code change (before: 64,000). Of very long test output it reads both ends.
+- When the judge saw only a part of a run, the result says so beside the verdict, also when the scenario passed. You see it in the scorecard, after `grade` and `regate`, and on the review page.
+- Tests of a model's code that hang or print without end, and a change above 64 MiB, cost the verdict of that one case. Its answer stays saved. Before, it could end the whole evaluation.
+- A run that prints a lot or looks at pictures no longer stops the whole evaluation.
 - A task or a judge prompt that starts with "-" or "@" reaches the model. Before, Pi took it for an option or a file and the run failed.
-- `skill_author` returns each text of a draft once, not three to five times. The answer stays in the model's context.
-- Lessons, drafts, contract reviews, calibrations, fixtures and saved runs may be far larger. What is still refused is named with its size, the size that is possible and what to do.
+- Saved traces keep long arguments of tool calls, so a check of a long handoff no longer fails because the trace was cut.
+- When Pi fails, the end of its error output is kept, where the reason stands. When several repetitions of a case fail, `skill_check_run` names every different reason, not only two.
+- On Windows, a program that is stopped ends with everything it started, and Git no longer prints a remark on the line ends of each file of a fixture.
 - A long note on the review page keeps every letter, and no cut leaves half of a character.
+
+### Writing and improving skills
+
+- Pi's `tool_search` no longer finds `skill_author` and `skill_improvement`, so a search for something else does not load them. The tools of the Harness still come when skills come up, now also when you write about skills while Pi is working.
+- The Harness skill introduces itself to the model in one short sentence.
+- `skill_author` returns each text of a draft once, not several times. The answer stays in the model's context.
+- Lessons, drafts, contract reviews, calibrations, fixtures and saved runs may be far larger. A fixture, for example, may have up to 100,000 files and folders (before: 4,096). A refusal because of a size names the limit and usually what to do.
+- A lesson can be taken from up to 1 MiB of Bookie's notes at once (before: 24,000 bytes). An older Bookie may still allow only 24,000 bytes. When Bookie does not answer in time, the message says so and no longer calls the notes unavailable.
+- A trial of a changed skill takes up to 300 cases (before: 32).
 
 ## 1.3.0-v4.2 - 2026-12-28
 

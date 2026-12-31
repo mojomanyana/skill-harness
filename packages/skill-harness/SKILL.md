@@ -1,6 +1,6 @@
 ---
 name: skill-harness
-version: 1.3.0-v4.2
+version: 1.3.0-v4.3
 description: Create, test and improve Pi skills and optional ecosystem subagents.
 ---
 

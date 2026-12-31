@@ -130,7 +130,8 @@ flip verdicts and edit the `SKILL.md` under test; pi measures it.
 `skill_improvement` start inactive, so a session that never touches skills carries
 none of their schemas or guidance (about 2,900 proxy tokens per model call). They are
 activated for the rest of the session, in the same run, when a prompt mentions
-skills, a Harness tool, `SKILL.md` or `specification.yaml`; when `/skill:skill-harness`
+skills, a Harness tool, `SKILL.md` or `specification.yaml`, also one sent while Pi
+is working; when `/skill:skill-harness`
 or `/skill-harness create|author` runs; when the model reads this package's
 `SKILL.md` (its on-demand load, so "I need a social media manager role" works
 too); when any `SKILL.md` or `specification.yaml` is edited or written; or when a
@@ -615,7 +616,8 @@ raw transcripts, journal, and report. Commit the durable verdicts; regenerate th
 **`<id>.<mode>[.rep<k>].diff.txt`** is the `git diff --cached` a seeded scenario
 produced — the code the model actually wrote. The scenario workspace is destroyed
 after every rep, so without this artifact a seeded verdict cannot be audited after
-the fact. It is saved for every rep, whether the gates passed or failed, and a
+the fact. It is saved for every rep, whether the gates passed or failed (only a
+change above 64 MiB is not: that rep is an ERROR), and a
 (size-capped) copy is included in the transcript the judge grades, so a seeded
 checklist item about what the code *does* is graded from the code rather than from
 the model's description of it. Cap the judge's copy with
@@ -792,7 +794,7 @@ Adding another harness is the one extension point: implement `HarnessAdapter`
 Use `skill-harness harvest unresolved-review --out <dir>` to save a fictional test. Other exercises are `repeat-without-evidence`, `change-of-scope`, `takeover-resume` and `failed-verification`. Harvest accepts no conversation, file selector, command or prompt. It writes a test specification only. It never installs a skill or runs a model.
 
 - **Default fast judge via `~/.pi/agent/ecosystem.json`:** `defaultJudge()` resolves `models.fast` and `modelFallbacks.fast` from `~/.pi/agent/ecosystem.json` when no explicit `--judge` or env override is set, preferring a non-metered provider (such as `openai-codex` OAuth or local runtimes) unless metered judging is explicitly opted in.
-- **Parallel-by-default & cross-OS:** CLI defaults to `--parallel 4`, resolves Windows `pi.cmd` shims natively, qualifies Pi `1.6.0` (plus forward-compatible 1.x subject minors), and activates its Pi tools only when skills come up.
+- **Parallel-by-default & cross-OS:** CLI defaults to `--parallel 4`, resolves Windows `pi.cmd` shims natively, qualifies Pi `1.6.1` and `1.9.0` (plus forward-compatible 1.x subject minors), and activates its Pi tools only when skills come up.
 
 ## Selected lessons and improvement proposals
 
