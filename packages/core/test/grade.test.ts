@@ -258,6 +258,14 @@ describe("gradeTranscript structured retries", () => {
   });
 
   test("counts a provider error on the retry and retains both replies", async () => {
+    const long = `[judge error: pi exited 1] ${"at a line of the stack ".repeat(20)}429: the reason at the end`;
+    expect((await gradeTranscript(fakeJudge(long), judgeRef, "prompt", "/tmp", 2)).reason).toBe(`judge unparseable: ${long}`);
+    const huge = await gradeTranscript(fakeJudge(`[judge error: ${"x".repeat(9000)} 429]`), judgeRef, "prompt", "/tmp", 2);
+    expect(huge.reason).toMatch(/^judge unparseable: \[judge error: x+ … \(5019 characters left out; the whole answer is in the saved judge reply\) … x+ 429\]$/);
+    const emoji = await gradeTranscript(fakeJudge(`[judge error: ${"x".repeat(1_985)}${"🙂".repeat(3_000)}429]`), judgeRef, "prompt", "/tmp", 2);
+    expect(emoji.reason).toMatch(/^judge unparseable: \[judge error: x+ … \(\d+ characters left out/);
+    expect(emoji.reason).toMatch(/… 🙂+429\]$/u);
+    expect(emoji.reason).not.toMatch(/\p{Cs}/u);
     const r = await gradeTranscript(fakeJudge("not json", "[judge error: provider unavailable]"), judgeRef, "prompt", "/tmp", 2);
     expect(r).toMatchObject({ verdict: "ERROR", judgeFormat: "json", judgeRetries: 1, suspect: false });
     expect(r.rawReplies).toEqual(["not json", "[judge error: provider unavailable]"]);

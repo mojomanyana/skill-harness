@@ -250,14 +250,24 @@ describe("seeded runs persist the staged diff as a run artifact", () => {
   it("saves the diff UNCAPPED even when the judge's copy is truncated", async () => {
     // The artifact's entire purpose is being the complete record; persisting the
     // capped copy would silently make it useless for exactly the large diffs where
-    // it matters most. 4000 lines comfortably exceeds the 64KB default.
-    const { summary } = await seededRun(undefined, 4000);
+    // it matters most. 20,000 lines exceed the 400,000 bytes that the judge gets.
+    const { summary } = await seededRun(undefined, 20_000);
     const saved = readFileSync(join(summary.runDir, "A1.green.diff.txt"), "utf8");
     const transcript = readFileSync(join(summary.runDir, "A1.green.txt"), "utf8");
     expect(transcript).toContain("diff truncated");   // the judge's copy is cut …
     expect(saved).not.toContain("diff truncated");    // … the artifact is not
-    expect(saved).toContain("f3999");                 // including its very last line
+    expect(saved).toContain("f19999");                // including its very last line
     expect(saved.length).toBeGreaterThan(transcript.length);
+    // … and the verdict says that it rests on a part.
+    const [notShown] = summary.results.scenarios[0].rep_judgments![0].judgments[0].input!.not_shown!;
+    expect(notShown).toMatch(/^\d+ of \d+ bytes of the staged diff were left out\. The whole diff is in A1\.green\.diff\.txt\.$/);
+  });
+
+  it("shows the judge a large ordinary diff whole", async () => {
+    const { summary } = await seededRun(undefined, 4000);
+    const transcript = readFileSync(join(summary.runDir, "A1.green.txt"), "utf8");
+    expect(transcript).toContain("f3999");
+    expect(transcript).not.toContain("diff truncated");
   });
 });
 

@@ -59,6 +59,18 @@ it("records and reuses only a selected proposal, with no raw memory, skill mutat
   expect(changed.id).not.toBe(first.id);
   expect(readFileSync(first.path, "utf8")).not.toContain("New authorized candidate");
 });
+it("keeps a long lesson whole, and a refusal names the sizes", () => {
+  const { root, name } = setup();
+  const change = `${"Check every number against its source. ".repeat(2000)}The end.`;
+  const inputIds = Array.from({ length: 100 }, (_, i) => "TSK-" + String(i).padStart(26, "0"));
+  const evidence = { ...proposal.evidence, bytes: 400_000, reference: { ...proposal.evidence.reference, inputIds } };
+  const saved = recordImprovementProposal(root, name, { ...proposal, change, evidence });
+  expect(JSON.parse(readFileSync(saved.path, "utf8"))).toMatchObject({ change, evidence });
+  expect(inspectImprovementProposal(root, name, saved.id).targetMatches).toBe(true);
+  expect(() => recordImprovementProposal(root, name, { ...proposal, change: "x".repeat(100_001) })).toThrow(
+    "The text of change has 100001 bytes; at most 100000 are possible. Put long material into a file beside the skill and name that file here",
+  );
+});
 it("rejects altered proposal records, unsupported targets and unbounded evidence before reuse", () => {
   const { root, name, skill } = setup();
   const first = recordImprovementProposal(root, name, proposal);
@@ -108,9 +120,9 @@ it("rejects altered proposal records, unsupported targets and unbounded evidence
   expect(() =>
     recordImprovementProposal(root, name, {
       ...proposal,
-      evidence: { ...proposal.evidence, bytes: 24001 },
+      evidence: { ...proposal.evidence, bytes: 1_048_577 },
     }),
   ).toThrow(/bounded/);
-  writeFileSync(skill, "x".repeat(1024 * 1024 + 1));
-  expect(() => recordImprovementProposal(root, name, proposal)).toThrow(/bounded/);
+  writeFileSync(skill, "x".repeat(64 * 1024 * 1024 + 1));
+  expect(() => recordImprovementProposal(root, name, proposal)).toThrow("SKILL.md has 67108865 bytes; a file of a skill proposal may have at most 67108864. Split it into smaller files");
 });

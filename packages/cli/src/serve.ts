@@ -48,6 +48,7 @@ export interface ServeOptions {
 function readBody(req: import("node:http").IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
     let b = "";
+    req.setEncoding("utf8"); // A character may lie in two pieces of the request.
     req.on("data", (c) => (b += c));
     req.on("end", () => resolve(b));
   });

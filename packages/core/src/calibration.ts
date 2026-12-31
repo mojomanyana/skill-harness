@@ -56,21 +56,31 @@ const HASH = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** One saved answer, as much as the judge's references together may have. */
+const MAX_TRANSCRIPT_BYTES = 4 * 1024 * 1024;
+const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
+/** Holds every control with its whole prompt. */
+const MAX_INPUTS_BYTES = 256 * 1024 * 1024;
+/** Every control is a paid request. */
+const MAX_CONTROLS = 1_000;
+
 /** Selected artifacts stay beneath the manifest directory, including after symlink resolution. */
-function selectedFile(root: string, path: string, limit = 2_097_152): string {
+function selectedFile(root: string, path: string, limit = MAX_ARTIFACT_BYTES): string {
   if (!path || /[\\:\x00-\x1f]/.test(path) || path.startsWith("/") || path.split("/").some(part => !part || part === "." || part === "..")) throw new Error(`Unsafe calibration path: ${path}`);
   const abs = realpathSync(resolve(root, path));
   const rel = relative(realpathSync(root), abs);
   if (isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) throw new Error(`Calibration path escapes its directory: ${path}`);
   const info = statSync(abs);
-  if (!info.isFile() || info.size > limit) throw new Error(`Calibration artifact is not a bounded regular file: ${path}`);
+  if (!info.isFile()) throw new Error(`Calibration artifact is not a regular file: ${path}`);
+  if (info.size > limit) throw new Error(`Calibration artifact ${path} has ${info.size} bytes; at most ${limit} are possible. Select a smaller file`);
   return abs;
 }
 
 function validateManifest(manifest: CalibrationManifest, manifestPath: string, manifestSha256: string): LoadedCalibration {
   if (!object(manifest) || manifest.schema !== 1 || manifest.purpose !== "judge-calibration" ||
       typeof manifest.specFile !== "string" || !HASH.test(manifest.specSha256) || !Array.isArray(manifest.controls) ||
-      manifest.controls.length < 1 || manifest.controls.length > 100) throw new Error("Invalid judge calibration manifest");
+      manifest.controls.length < 1) throw new Error("Invalid judge calibration manifest");
+  if (manifest.controls.length > MAX_CONTROLS) throw new Error(`The calibration has ${manifest.controls.length} controls; at most ${MAX_CONTROLS} are possible, because each one is a paid request. Split them into two calibrations`);
   const specDir = dirname(resolve(manifestPath));
   const specPath = selectedFile(specDir, manifest.specFile);
   if (hash(readFileSync(specPath)) !== manifest.specSha256) throw new Error("Calibration specification changed; prepare and review controls against the new specification");
@@ -80,12 +90,14 @@ function validateManifest(manifest: CalibrationManifest, manifestPath: string, m
   const controls = manifest.controls.map(control => {
     if (!object(control) || typeof control.id !== "string" || !ID.test(control.id) || ids.has(control.id) ||
         !["PASS", "FAIL"].includes(control.expected) || !["authored", "saved", "equivalent"].includes(control.kind) ||
-        typeof control.transcript !== "string" || !control.transcript.trim() || Buffer.byteLength(control.transcript) > 262_144 ||
+        typeof control.transcript !== "string" || !control.transcript.trim() ||
         typeof control.rationale !== "string" || !control.rationale.trim() || !object(control.review) ||
         !["proposed", "accepted"].includes(control.review.status) ||
         !HASH.test(control.transcriptSha256) || hash(control.transcript) !== control.transcriptSha256 || !HASH.test(control.rubricSha256)) {
       throw new Error(`Invalid calibration control: ${String(control?.id)}`);
     }
+    const size = Buffer.byteLength(control.transcript);
+    if (size > MAX_TRANSCRIPT_BYTES) throw new Error(`${control.id}: the transcript has ${size} bytes; at most ${MAX_TRANSCRIPT_BYTES} are possible. Shorten it to what the checklist needs`);
     ids.add(control.id);
     const scenario = spec.scenarios.find(s => s.id === control.scenarioId);
     if (!scenario) throw new Error(`Unknown calibration scenario: ${control.scenarioId}`);
@@ -162,8 +174,8 @@ export function prepareCalibration(options: { specPath: string; manifestPath?: s
     }),
   };
   const bytes = JSON.stringify(manifest, null, 2) + "\n";
-  if (Buffer.byteLength(bytes) > 4_194_304) throw new Error("Calibration manifest exceeds 4 MiB; select fewer controls");
   const loaded = validateManifest(manifest, manifestPath, hash(bytes));
+  if (Buffer.byteLength(bytes) > MAX_ARTIFACT_BYTES) throw new Error(`The calibration manifest would have ${Buffer.byteLength(bytes)} bytes; at most ${MAX_ARTIFACT_BYTES} are possible. Split the controls into two calibrations`);
   writeFileSync(manifestPath, bytes, { flag: "wx", mode: 0o600 });
   return loaded;
 }
@@ -171,9 +183,9 @@ export function prepareCalibration(options: { specPath: string; manifestPath?: s
 /** Offline validation only. No Pi, provider access, or result rewrite. */
 export function loadCalibration(manifestPath: string): LoadedCalibration {
   const info = statSync(manifestPath);
-  if (!info.isFile() || info.size > 4_194_304) throw new Error("Calibration manifest must be a regular file of at most 4 MiB");
+  if (!info.isFile()) throw new Error("Calibration manifest must be a regular file");
+  if (info.size > MAX_ARTIFACT_BYTES) throw new Error(`The calibration manifest has ${info.size} bytes; at most ${MAX_ARTIFACT_BYTES} are possible. Split the controls into two calibrations`);
   const bytes = readFileSync(manifestPath);
-  if (bytes.length > 4_194_304) throw new Error("Calibration manifest exceeds 4 MiB");
   return validateManifest(JSON.parse(bytes.toString("utf8")), manifestPath, hash(bytes));
 }
 
@@ -197,7 +209,6 @@ function calibrationPlan(loaded: LoadedCalibration, options: CalibrationSelectio
   if (current.manifestSha256 !== loaded.manifestSha256) throw new Error("Calibration changed after validation");
   if (options.only && (!options.only.length || new Set(options.only).size !== options.only.length ||
       options.only.some(id => !current.controls.some(control => control.id === id)))) throw new Error("Select distinct existing calibration control IDs");
-  if ((options.reuse?.length ?? 0) > 20) throw new Error("Select at most 20 prior calibration directories");
   const selected = current.controls.filter(control => !options.only || options.only.includes(control.id));
   const plan: CalibrationPlan = {
     schema: 1, purpose: "judge-calibration-plan", manifestSha256: current.manifestSha256, judge: options.judge,
@@ -211,15 +222,15 @@ function calibrationPlan(loaded: LoadedCalibration, options: CalibrationSelectio
   for (const directory of [...new Set(options.reuse ?? [])].map(path => resolve(path))) {
     const evidence: CalibrationReuseSource["artifacts"] = [];
     const files = new Map<string, Buffer>();
-    const read = (path: string, limit = 2_097_152): any => {
+    const read = (path: string, limit?: number): any => {
       const bytes = readFileSync(selectedFile(directory, path, limit));
       evidence.push({ path, sha256: hash(bytes) });
       files.set(path, bytes);
       return JSON.parse(bytes.toString("utf8"));
     };
-    const inputs = read("inputs.json", 33_554_432), summary = read("summary.json");
+    const inputs = read("inputs.json", MAX_INPUTS_BYTES), summary = read("summary.json");
     if (summary.schema !== 1 || summary.purpose !== "judge-calibration" || !HASH.test(summary.manifestSha256) ||
-        summary.manifestSha256 !== inputs.manifestSha256 || !Array.isArray(inputs.controls) || inputs.controls.length > 100 ||
+        summary.manifestSha256 !== inputs.manifestSha256 || !Array.isArray(inputs.controls) ||
         !["matched", "mismatch", "error"].includes(summary.status) ||
         !Array.isArray(summary.errors) || !Array.isArray(summary.unrun)) throw new Error(`Invalid prior calibration evidence: ${directory}`);
     if (!sameJudge(inputs.judge) || !sameJudge(summary.judge)) {

@@ -1,11 +1,7 @@
 ---
 name: skill-harness
 version: 1.3.0-v4.2
-description: >
-  Create, test and improve Pi skills and optional ecosystem subagents. Use when
-  the user describes a role they need, asks to create a skill, add evaluations,
-  calibrate a judge, diagnose a skill score or compare models. Start from an idea
-  or an existing skill; examples and specifications are not prerequisites.
+description: Create, test and improve Pi skills and optional ecosystem subagents.
 ---
 
 # Develop skills in Pi

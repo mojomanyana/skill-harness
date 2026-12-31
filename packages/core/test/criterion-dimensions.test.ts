@@ -49,6 +49,15 @@ function fixture() {
   return { root, specPath, spec, runDir, result, save, inputName, report: () => reportCriterionDimensions(runDir, spec, join(root, "tests")) };
 }
 
+it("reads a judge input that is as long as a long evaluation makes it", () => {
+  const f = fixture();
+  const old = JSON.parse(readFileSync(join(f.runDir, f.inputName), "utf8"));
+  const input = JSON.stringify({ ...old, note: "x".repeat(20_000_000) }) + "\n", artifact = `judge-input.${digest(input)}.txt`;
+  writeFileSync(join(f.runDir, artifact), input);
+  Object.assign(f.result.scenarios[0].rep_judgments![0].judgments[0].input!, { artifact, sha256: digest(input) }); f.save();
+  expect(f.report().coverage).toMatchObject({ availableVotes: 3, unavailableVotes: 0 });
+});
+
 it("validates ordered author dimensions and leaves omitted metadata unclassified", () => {
   const doc = rawSpec();
   expect(parseSpec(JSON.stringify(doc), "spec").scenarios[0].criterionDimensions).toBeUndefined();

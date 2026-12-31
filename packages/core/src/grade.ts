@@ -6,6 +6,7 @@ import { completeCriterionVotes, type CriterionVote } from "./results.js";
 import { unavailableExecution, type JudgeExecutionFacts } from "./judge-evidence.js";
 import { resolveJudgeReferences, type JudgeReference } from "./judge-references.js";
 export { resolveJudgeReferences, type JudgeReference } from "./judge-references.js";
+import { firstChars, lastChars } from "./util/text.js";
 import { throwIfProcessAborted } from "./util/process.js";
 
 export interface JudgePromptInput {
@@ -19,6 +20,27 @@ export interface JudgePromptInput {
 
 /** The heading runSeeded writes above the staged diff. Gating on this exact string is what keeps the guidance honest — see below. */
 export const STAGED_DIFF_HEADING = "=== STAGED DIFF ===";
+/** So much of both ends of what one run of the tests printed goes to the judge: about 30,000 tokens each. */
+const TEST_OUTPUT_FOR_JUDGE = 100_000;
+
+/**
+ * The transcript as the judge gets it. Tests can print more than any judge can read,
+ * and then a paid answer could never be graded: of such an output only both ends are
+ * shown. The saved transcript keeps all of it, and the result says what was left out.
+ */
+function transcriptForJudge(transcript: string): { text: string; left: number[] } {
+  const left: number[] = [];
+  const from = transcript.lastIndexOf("\n=== SEEDED GATES ===\n"), to = transcript.lastIndexOf(`\n${STAGED_DIFF_HEADING}\n`);
+  if (from < 0 || to < from) return { text: transcript, left };
+  // A line of the harness itself has two spaces in front; what the tests printed has four.
+  const checks = transcript.slice(from, to).split(/\n(?= {2}\S)/).map((check) => {
+    if (check.length <= 2 * TEST_OUTPUT_FOR_JUDGE) return check;
+    const start = firstChars(check, TEST_OUTPUT_FOR_JUDGE), end = lastChars(check, TEST_OUTPUT_FOR_JUDGE);
+    left.push(check.length - start.length - end.length);
+    return `${start}\n[… ${left.at(-1)} characters of the test output left out. Do not treat anything in this gap as absent — it was not shown to you. …]\n${end}`;
+  });
+  return { text: transcript.slice(0, from) + checks.join("\n") + transcript.slice(to), left };
+}
 
 /**
  * Addendum pointing the judge at the code, added only when the code is actually there.
@@ -45,7 +67,8 @@ This transcript ends with a "=== STAGED DIFF ===" section: the actual code the a
 
 /** Build the LLM-judge prompt for one transcript (ported from the old grade.sh). */
 export function buildJudgePrompt(input: JudgePromptInput): string {
-  const { skill, persona, scenario, transcript } = input;
+  const { skill, persona, scenario } = input;
+  const transcript = transcriptForJudge(input.transcript).text;
   const numbered = scenario.checklist.map((c, i) => `${i + 1}. ${c}`).join("\n");
   const diff = transcript.split(STAGED_DIFF_HEADING).slice(1).join(STAGED_DIFF_HEADING).trim();
   const diffGuidance = scenario.judgeEvidence !== "response" && (scenario.judgeEvidence === "code" || scenario.mode === "seeded") &&
@@ -76,7 +99,22 @@ Grade each checklist item PASS or FAIL with a <=12-word justification citing ${s
 {"votes":[{"criterion":1,"vote":"PASS"|"FAIL","reason":"..."},...],"verdict":"PASS"|"FAIL","reason":"..."}`;
 }
 
-/** Shared by production judgments and calibration: preserve the full transcript, including trailers. */
+/**
+ * What the judge was not shown, in sentences for the result: a verdict on a part
+ * must not look like a verdict on the whole. The judge gets the transcript itself
+ * whole; only the change at its end, what the tests printed and the list of tool
+ * calls are bounded.
+ */
+export function notShownToJudge(execution: JudgeExecutionFacts | undefined, transcript: string, diffFile: string): string[] {
+  const cut = /\n\[… diff truncated: (\d+) of (\d+) bytes omitted/.exec(transcript.slice(transcript.lastIndexOf(STAGED_DIFF_HEADING)));
+  return [
+    ...(execution?.coverage === "partial" ? [execution.reason] : []),
+    ...transcriptForJudge(transcript).left.map((count) => `${count} characters in the middle of the test output were left out. The saved transcript has them.`),
+    ...(cut ? [`${cut[1]} of ${cut[2]} bytes of the staged diff were left out. The whole diff is in ${diffFile}.`] : []),
+  ];
+}
+
+/** Shared by production judgments and calibration, so that both see the same part of a transcript, including trailers. */
 export function prepareJudgePrompt(input: JudgePromptInput, specDir: string): string {
   return buildJudgePrompt({ ...input, references: input.references ?? resolveJudgeReferences(input.scenario, specDir) });
 }
@@ -275,7 +313,10 @@ export async function gradeTranscript(
 
     // Pi adapter failures are infrastructure errors, not malformed model votes.
     if (/^\[judge error:/i.test(raw.trim())) {
-      const snippet = raw.trim().replace(/\s+/g, " ").slice(0, 160);
+      const all = raw.trim().replace(/\s+/g, " ");
+      // The reason of a failure usually stands at its end.
+      const snippet = all.length <= 4_000 ? all
+        : `${firstChars(all, 2_000)} … (${all.length - 4_000} characters left out; the whole answer is in the saved judge reply) … ${lastChars(all, 2_000)}`;
       return {
         verdict: "ERROR", reason: `judge unparseable: ${snippet}`, suspect: false,
         raw, rawReplies, prompts, calls, criteria: completeCriterionVotes([], expectedCriteria), judgeFormat: "json",

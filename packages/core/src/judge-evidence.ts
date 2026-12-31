@@ -36,7 +36,8 @@ export interface JudgeExecutionFacts {
 }
 
 const HASH = /^[a-f0-9]{64}$/;
-const MAX_CALLS = 32;
+/** Far more than a long run makes. The list goes to the judge with every judgment, so it stays bounded. */
+const MAX_CALLS = 1_000;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const index = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
@@ -78,7 +79,7 @@ function readPath(call: TraceToolCall): string | undefined {
   if (call.name !== "read") return undefined;
   const path = call.args.path ?? call.args.file_path;
   if (typeof path !== "string") return undefined;
-  if (path.length > 256 || /[\x00-\x1f\x7f?#]/.test(path) || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return "[path withheld]";
+  if (path.length > 4_096 || /[\x00-\x1f\x7f?#]/.test(path) || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return "[path withheld]";
   return redactText(path);
 }
 
@@ -108,15 +109,19 @@ export function executionFacts(
   if (binding.source === "saved" && binding.expectedSha256 !== digest) return invalid("Saved trace no longer matches the digest recorded by the run.");
   const complete = traces.length === identity.turns && traces.every(trace => trace.final_status === "complete" && !trace.capture_errors?.length && trace.tool_calls.every(call => call.completionIndex >= 0));
   const calls = merged.tool_calls.slice(0, MAX_CALLS).map(call => ({
-    tool: /^[A-Za-z0-9_.:/-]{1,80}$/.test(call.name) ? call.name : "[tool name withheld]",
+    tool: /^[A-Za-z0-9_.:/-]{1,200}$/.test(call.name) ? call.name : "[tool name withheld]",
     state: call.completionIndex < 0 ? "unfinished" as const : call.isError ? "error" as const : "completed" as const,
     ...(readPath(call) === undefined ? {} : { path: readPath(call) }),
     ...(call.completionIndex < 0 ? {} : { resultBytes: call.result.bytes, resultSha256: call.result.sha256 }),
   }));
   const omittedCalls = merged.tool_calls.length - calls.length;
+  const missing = [
+    ...(complete ? [] : ["The record of this run is incomplete: a turn did not end properly, or events were lost. An action that is not listed may still have happened."]),
+    ...(omittedCalls ? [`Only the first ${calls.length} of ${merged.tool_calls.length} tool calls are listed. The others may include relevant actions.`] : []),
+  ];
   return {
-    schema: 1, status: "verified", coverage: complete && !omittedCalls ? "complete" : "partial",
-    reason: complete ? omittedCalls ? "Call list is bounded; omitted calls may include relevant actions." : "All expected turns settled; all recorded calls are listed." : "Turn settlement or capture coverage is incomplete; do not infer that unlisted actions did not occur.",
+    schema: 1, status: "verified", coverage: missing.length ? "partial" : "complete",
+    reason: missing.join(" ") || "All expected turns settled; all recorded calls are listed.",
     traceSha256: digest, observedCalls: merged.tool_calls.length, omittedCalls, calls,
   };
 }

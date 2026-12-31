@@ -77,10 +77,12 @@ export interface TraceResultMeta {
    * Measured: a value a tool returns as `details` survives verbatim into
    * `tool_execution_end.result.details`. That is the one stable structured
    * channel an extension can expose deliberately — unlike prose in `content`,
-   * which is formatting, not contract. Retained only when it is small and free
-   * of redaction hits; absent otherwise.
+   * which is formatting, not contract. Retained, redacted, only when it is small:
+   * large `details` are a result body.
    */
   details?: Record<string, unknown>;
+  /** The size of `details` that were too large to retain. */
+  details_dropped_bytes?: number;
 }
 
 /**

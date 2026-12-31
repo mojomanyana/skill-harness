@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { stringEnum } from "./schema-enum.js";
 import { harvestGuidance, readAuthoring, recordImprovementProposal, inspectImprovementProposal, stageSkillTrial, compareSkillTrial, decideSkillTrial, skillTrialStatus, withdrawSkillTrial } from "@skill-harness/core";
 import type { CmdCtx, ExtensionAPI } from "./commands.js";
-import { planSkillPair, skillPairNotice, unfinishedSkillPair } from "@skill-harness/core";
+import { planSkillPair, SizeLimitError, skillPairNotice, unfinishedSkillPair } from "@skill-harness/core";
 import type { HarnessDashboard } from "./dashboard.js";
 import { runPair } from "./pair.js";
 
@@ -58,19 +58,21 @@ type Params = {
   reconsiderWhen?: string;
 };
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+/** Only the digest and the size of the selected memory are used, so all that Bookie puts into one packet may come. Older versions of Bookie refuse more than the second number. */
+const EVIDENCE_BYTES = [1_048_576, 24_000];
 const reference = Type.Union([
   Type.Object(
     {
       kind: Type.Literal("context"),
-      bundleId: Type.String({ maxLength: 256 }),
-      inputIds: Type.Optional(Type.Array(Type.String({ maxLength: 512 }), { maxItems: 16 })),
+      bundleId: Type.String(),
+      inputIds: Type.Optional(Type.Array(Type.String())),
     },
     { additionalProperties: false },
   ),
   Type.Object(
     {
       kind: Type.Literal("producer"),
-      registrationId: Type.String({ maxLength: 256 }),
+      registrationId: Type.String(),
       part: stringEnum(["final", "partial", "manifest"]),
     },
     { additionalProperties: false },
@@ -103,7 +105,7 @@ export function registerImprovement(pi: ExtensionAPI, dashboard?: HarnessDashboa
       if (event === "session_start") privateHere = false;
       epoch++;
     });
-  async function resolveSource(ctx: CmdCtx, reference: unknown, signal: AbortSignal | undefined, ownerEpoch: number, contextKey?: string) {
+  async function resolveSource(ctx: CmdCtx, reference: unknown, signal: AbortSignal | undefined, ownerEpoch: number, contextKey?: string, maxBytes = EVIDENCE_BYTES[0]): Promise<{ reference: unknown; contextKey?: string; excerptSha256: string; bytes: number }> {
       const sessionId = ctx.sessionManager?.getSessionId(),
         cwd = realpathSync(ctx.cwd),
         model = JSON.stringify(ctx.model);
@@ -126,7 +128,7 @@ export function registerImprovement(pi: ExtensionAPI, dashboard?: HarnessDashboa
           done(value);
         };
         const abort = () => finish({ ok: false, status: "unavailable" });
-        const timer = setTimeout(abort, 1500);
+        const timer = setTimeout(() => finish({ ok: false, status: "late" }), 1500);
         if (signal?.aborted) {
           abort();
           return;
@@ -141,13 +143,15 @@ export function registerImprovement(pi: ExtensionAPI, dashboard?: HarnessDashboa
             reference,
             pinContext: true,
             ...(contextKey ? { contextKey } : {}),
-            maxBytes: 24000,
+            maxBytes,
             reply: finish,
           });
         } catch {
           abort();
         }
       });
+      if (receipt?.ok === false && receipt.status === "incomplete" && maxBytes > EVIDENCE_BYTES[1] && current())
+        return resolveSource(ctx, reference, signal, ownerEpoch, contextKey, EVIDENCE_BYTES[1]);
       if (
         !current() ||
         receipt?.version !== 1 ||
@@ -160,12 +164,13 @@ export function registerImprovement(pi: ExtensionAPI, dashboard?: HarnessDashboa
         receipt.result.truncated !== false ||
         typeof receipt.result.excerpt !== "string" ||
         !receipt.result.excerpt ||
-        Buffer.byteLength(receipt.result.excerpt) > 24000 ||
+        Buffer.byteLength(receipt.result.excerpt) > maxBytes ||
         typeof receipt.assertCurrent !== "function"
       )
-        throw Error(
-          "Selected improvement evidence is unavailable, incomplete or unauthorized; no change made",
-        );
+        throw receipt?.ok === true && receipt.result?.truncated === true
+          ? new SizeLimitError(`The selected source has more than ${maxBytes} bytes, the most that can be taken at once. Select single notes with inputIds, or a shorter report; no change made`)
+          : Error(receipt?.status === "late" ? "Bookie did not answer within 1.5 seconds; no change made. If it is installed, try again or select fewer notes with inputIds"
+            : "Selected improvement evidence is unavailable, incomplete or unauthorized; no change made");
       await receipt.assertCurrent();
       if (!current()) throw Error("Improvement owner changed; no change made");
       if (contextKey && contextKey !== receipt.contextKey) throw Error("Changed source identity");
@@ -174,7 +179,8 @@ export function registerImprovement(pi: ExtensionAPI, dashboard?: HarnessDashboa
   pi.registerTool({
     name: "skill_improvement",
     label: "Propose skill improvement",
-    exposure: "deferred" as const,
+    // Not "deferred", like skill_author (activation.ts).
+    exposure: "direct" as const,
     defaultActive: false,
     description:
       "Propose guidance for an existing skill_author project using one authorized Bookie reference. After checked Harvest practice, use practice with only name and context reference to confirm a fixed draft. Otherwise propose a change, conditions, exclusions and review trigger. Compare and explicitly adopt separately. Without Bookie use skill_author.",
@@ -188,10 +194,10 @@ export function registerImprovement(pi: ExtensionAPI, dashboard?: HarnessDashboa
         root: Type.Optional(Type.String()),
         id: Type.Optional(Type.String()),
         reference: Type.Optional(reference),
-        change: Type.Optional(Type.String({ maxLength: 2000 })),
-        appliesWhen: Type.Optional(Type.String({ maxLength: 2000 })),
-        doesNotApplyWhen: Type.Optional(Type.String({ maxLength: 2000 })),
-        reconsiderWhen: Type.Optional(Type.String({ maxLength: 2000 })),
+        change: Type.Optional(Type.String()),
+        appliesWhen: Type.Optional(Type.String()),
+        doesNotApplyWhen: Type.Optional(Type.String()),
+        reconsiderWhen: Type.Optional(Type.String()),
       },
       { additionalProperties: false },
     ),
@@ -336,9 +342,9 @@ export function registerImprovement(pi: ExtensionAPI, dashboard?: HarnessDashboa
       current();
       decideSkillTrial(t, final, review.binding.receipt, adopt ? "adopt" : "reject");
       ui.notify(adopt ? "Adopted for this project. To restore use /skill-harness trial undo " + name + " " + id : "Rejected. Original skill unchanged.");
-    } catch {
+    } catch (error) {
       if (token === epoch && !signal?.aborted && ctx.ui === ui)
-        ui.notify(pair ? "Comparison held. Check the active model, separate judge, case file, permissions and any unfinished pair. No automatic repeat." :
+        ui.notify(error instanceof SizeLimitError ? error.message + "." : pair ? "Comparison held. Check the active model, separate judge, case file, permissions and any unfinished pair. No automatic repeat." :
           "Skill trial unavailable. Check project trust, the original file and both runs, including transcripts, model records and judge files.", "warning");
     }
   };

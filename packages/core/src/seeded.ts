@@ -4,7 +4,8 @@ import { extname, isAbsolute, join, resolve } from "node:path";
 import type { Scenario } from "./spec.js";
 import type { ExecutionTraceV1 } from "./capture-trace-types.js";
 import type { HarnessAdapter, ModelRef, RunMode } from "./adapters/types.js";
-import { exec, type ExecResult } from "./util/exec.js";
+import type { ExecResult } from "./util/exec.js";
+import { EndsCapture, isProcessControlError, runProcess } from "./util/process.js";
 import { envNum } from "./util/env.js";
 
 interface SeededOpts {
@@ -71,12 +72,35 @@ export interface SeededOutcome {
   transcript: string; // harness output + appended gate report + (capped) staged diff
   gateFailure: string | null; // non-null => objective gate failed (skip judge)
   gateError: string | null; // non-null => gate could not be evaluated (infrastructure/spec ERROR, never behavioral FAIL)
-  diff: string; // the full staged diff, uncapped — caller persists it as a run artifact
+  diff: string | null; // the full staged diff, uncapped — caller persists it as a run artifact; null when it could not be captured
   /** One per turn; empty unless structured execution was requested. */
   traces: ExecutionTraceV1[];
 }
 
 const VITEST_TIMEOUT_MS = envNum("VITEST_TIMEOUT_MS", 120_000);
+/** So much of the start and of the end of the tests' output is kept. Only tests that print without end have more. */
+const TEST_OUTPUT_EACH = 4 * 1024 * 1024;
+/** A larger change is not the model's own text but packages or build output, and takes too much memory to grade. */
+const MAX_DIFF_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Run Git or the tests on an answer that is already paid for. A program that hangs
+ * or prints without end must cost this scenario, not the whole run and not a second
+ * request: it is stopped when its time is over (code null), and never for its output,
+ * of which only both ends are kept.
+ */
+async function runOnAnswer(command: string, args: string[], cwd: string, timeoutMs: number, name: string, each: number): Promise<VitestRun & { bytes: number; missing: number }> {
+  const stdout = new EndsCapture(each, name), stderr = new EndsCapture(each, name);
+  const { code, error, observation } = await runProcess(command, args, {
+    cwd, timeoutMs, maxOutputBytes: Number.MAX_SAFE_INTEGER,
+    onStdout: (chunk) => stdout.push(chunk), onStderr: (chunk) => stderr.push(chunk),
+  });
+  if (isProcessControlError(error)) throw error; // the person stopped the run
+  return {
+    stdout: stdout.text(), stderr: [stderr.text(), error?.message].filter(Boolean).join("\n"),
+    code: error ? null : code, bytes: observation.stdoutBytes, missing: stdout.missing,
+  };
+}
 
 /**
  * The added/removed lines of a unified diff — what the model actually *changed*,
@@ -238,9 +262,10 @@ export function evaluateNeedleGates(scenario: Scenario, diff: string): { lines: 
  * is a single request, so an unbounded diff (a fixture-wide refactor, a
  * regenerated lockfile) could overflow the context window and turn a gradeable
  * run into a judge ERROR. The artifact on disk is never capped — only the copy
- * the judge reads.
+ * the judge reads, and then the result says so. 400,000 bytes are about 130,000
+ * tokens: most judges can still read that together with the rest.
  */
-const DIFF_MAX_BYTES = envNum("DIFF_MAX_BYTES", 64_000);
+const DIFF_MAX_BYTES = envNum("DIFF_MAX_BYTES", 400_000);
 
 /**
  * Cut a diff to a byte budget on a line boundary, appending an explicit marker
@@ -353,10 +378,10 @@ export async function runSeeded(scenario: Scenario, opts: SeededOpts): Promise<S
   let gateError: string | null = null;
   const runVitest: NonNullable<SeededOpts["runVitest"]> =
     opts.runVitest ??
-    ((args, cwd) => exec("npx", ["vitest", "run", ...args], { cwd, timeoutMs: VITEST_TIMEOUT_MS }));
+    ((args, cwd) => runOnAnswer("npx", ["vitest", "run", ...args], cwd, VITEST_TIMEOUT_MS, "the test output", TEST_OUTPUT_EACH));
 
-  // `exec` never throws on a non-zero exit and, on timeout, SIGKILLs the child and
-  // resolves with whatever stdout accumulated (code === null). Ignoring that here
+  // `git` never throws on a non-zero exit and, on timeout, resolves with whatever
+  // stdout accumulated (code === null). Ignoring that here
   // let a truncated or failed capture flow into every downstream consumer as
   // evidence: diff_contains FAILs blamed on the model, diff_excludes silently
   // passing, the transcript asserting "the model left no staged changes", and a
@@ -367,15 +392,16 @@ export async function runSeeded(scenario: Scenario, opts: SeededOpts): Promise<S
   const show = await git(repo, ["diff", "--cached"]);
   const diff = show.stdout;
   const gitFailure = [add, show].find((r) => r.code !== 0);
-  if (gitFailure) {
-    const why = gitFailure.code === null ? "timed out and was killed" : `exited ${gitFailure.code}`;
-    const msg =
-      `staged diff could not be captured — git ${why} — infrastructure, not model behavior` +
-      (gitFailure.stderr.trim() ? `: ${gitFailure.stderr.trim().split("\n")[0]}` : "");
+  if (gitFailure || show.missing) {
+    const why = !gitFailure
+      ? `it has ${show.bytes} bytes, and at most ${MAX_DIFF_BYTES} can be graded. If the model installed packages or made build output, list those folders in a .gitignore of the fixture`
+      : `git ${gitFailure.code === null ? "timed out and was killed" : `exited ${gitFailure.code}`} — infrastructure, not model behavior` +
+        (gitFailure.stderr.trim() ? `: ${gitFailure.stderr.trim().split("\n")[0]}` : "");
+    const msg = `staged diff could not be captured — ${why}`;
     parts.push(`  staged diff: ERROR (${msg})`);
     gateFailure = msg;
     gateError = msg;
-    return finish(parts, gateFailure, gateError, diff, traces);
+    return finish(parts, gateFailure, gateError, null, traces);
   }
 
   // BOTH needle gates read the changed lines only, never context. A unified diff
@@ -465,7 +491,7 @@ export async function runSeeded(scenario: Scenario, opts: SeededOpts): Promise<S
       // would flip a genuine pass into a phantom "fixture is broken". The exact
       // wording is vitest's ("No test files found, exiting with code 1", verified
       // against 2.1.9) — recheck it when the vitest major changes.
-      const notCollected = /^\s*No test files found/im.test(out);
+      const notCollected = /^[ \t]*No test files found/im.test(out);
       const killed = v.code === null;
 
       let problem: string | null = null;
@@ -508,11 +534,11 @@ export async function runSeeded(scenario: Scenario, opts: SeededOpts): Promise<S
 }
 
 function git(cwd: string, args: string[]) {
-  return exec("git", args, { cwd, timeoutMs: 30_000 });
+  return runOnAnswer("git", args, cwd, 30_000, "the change", MAX_DIFF_BYTES / 2);
 }
 
 function indent(s: string): string {
-  return s.split("\n").map((l) => `    ${l}`).join("\n");
+  return "    " + s.replaceAll("\n", "\n    ");
 }
 
 /** True only for a regular file we can stat. Never throws — a directory, a dangling symlink or EACCES all read as "not usable". */
@@ -542,14 +568,14 @@ function bothStreams(v: VitestRun): string {
 
 /** Append the staged diff and return the outcome. Every exit path goes through here, so the judge always sees the same sections in the same order. */
 function finish(
-  parts: string[], gateFailure: string | null, gateError: string | null, diff: string,
+  parts: string[], gateFailure: string | null, gateError: string | null, diff: string | null,
   traces: ExecutionTraceV1[] = [],
 ): SeededOutcome {
   // The code itself, last — the gates above only prove that keywords appeared.
   // Without this section a seeded checklist item about what the code *does* is
   // graded from the model's own description of its work.
   parts.push("", "=== STAGED DIFF ===");
-  parts.push(diff.trim() === "" ? "  (empty — the model left no staged changes)" : capDiff(diff));
+  parts.push(diff === null ? "  (not captured; the reason stands above)" : diff.trim() === "" ? "  (empty — the model left no staged changes)" : capDiff(diff));
   return { transcript: parts.join("\n"), gateFailure, gateError, diff, traces };
 }
 
@@ -570,7 +596,8 @@ export interface VitestTally {
  * pass.
  */
 export function vitestTally(out: string): VitestTally | null {
-  const line = /^\s*Tests\s+(.+)$/m.exec(out);
+  // Within one line only: \s would search every run of empty lines again from each of them.
+  const line = /^[ \t]*Tests[ \t]+(.+)$/m.exec(out);
   if (!line) return null;
   const read = (word: string): number => {
     const m = new RegExp(`(\\d+)\\s+${word}`).exec(line[1]);

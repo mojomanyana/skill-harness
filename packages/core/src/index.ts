@@ -37,6 +37,7 @@ export * from "./adapters/types.js";
 export * from "./run-summary.js";
 export * from "./util/exec.js";
 export * from "./util/process.js";
+export { firstChars } from "./util/text.js";
 export * from "./resource-monitor.js";
 export * from "./saved-run.js";
 export * from "./util/env.js";

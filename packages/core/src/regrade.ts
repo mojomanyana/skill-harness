@@ -1,12 +1,12 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import type { Spec, Scenario } from "./spec.js";
 import type { HarnessAdapter, ModelRef } from "./adapters/types.js";
 import { parseModelRef, sameModelProfile } from "./adapters/types.js";
-import { prepareJudgePrompt, resolveJudgeReferences, type JudgeReference, formatJudgeRawReplies, judgeInWorkspace } from "./grade.js";
+import { notShownToJudge, prepareJudgePrompt, resolveJudgeReferences, type JudgeReference, formatJudgeRawReplies, judgeInWorkspace } from "./grade.js";
 import {
-  findTranscriptFiles, judgeRawPath, repIndexOf, readResults, writeResults, effectiveThreshold, tracePath,
+  findTranscriptFiles, judgeRawPath, repIndexOf, readResults, writeResults, effectiveThreshold, tracePath, diffPath,
   scoreContextFor, rebuildScenarioResult, mergeScenarioMetrics, carryRepObjectives,
   type ScenarioResult, type ResultsFile, type RepJudgmentPanel, completeCriterionVotes,
 } from "./results.js";
@@ -142,9 +142,12 @@ export async function judgeOneRep(opts: {
   if (existsSync(inputPath)) {
     if (readFileSync(inputPath, "utf8") !== inputBytes) throw new Error("judge input artifact has conflicting bytes");
   } else writeFileSync(inputPath, inputBytes, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  const notShown = notShownToJudge(opts.execution, transcript, basename(diffPath(runDir, scenario.id, mode, rep)));
   const input = { artifact, sha256: inputHash, execution: opts.execution?.status === "verified" ? "verified" as const : "unknown" as const,
-    ...(opts.execution?.traceSha256 ? { trace_sha256: opts.execution.traceSha256 } : {}) };
-  writeFileSync(judgeRawPath(runDir, scenario.id, mode, rep), formatJudgeRawReplies(g.rawReplies), "utf8");
+    ...(opts.execution?.traceSha256 ? { trace_sha256: opts.execution.traceSha256 } : {}), ...(notShown.length ? { not_shown: notShown } : {}) };
+  const rawPath = judgeRawPath(runDir, scenario.id, mode, rep);
+  writeFileSync(rawPath, formatJudgeRawReplies(g.rawReplies), "utf8");
+  if (g.verdict === "ERROR") g.reason = g.reason.replace("the saved judge reply", basename(rawPath));
   const outcome = normalizeRepOutcome({
     verdict: g.verdict, reason: g.reason, suspect: g.suspect, objective: opts.objective,
     judgment: { ordinal: 1, judge: { ...judge }, ...(g.calls?.length ? { calls: g.calls } : {}), verdict: g.verdict, reason: g.reason, suspect: g.suspect, criteria: completeCriterionVotes(g.criteria, scenario.checklist.length), judgeFormat: g.judgeFormat, input, ...(g.judgeRetries ? { judgeRetries: g.judgeRetries } : {}) },

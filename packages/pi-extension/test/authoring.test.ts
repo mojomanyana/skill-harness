@@ -108,6 +108,24 @@ describe("Pi authoring front door", () => {
     expect(readFileSync(manifestPath, "utf8")).toBe(original);
   });
 
+  it("gives the model each text of a draft once, because an answer stays in its context", async () => {
+    const root = makeRoot(), ctx = context(root), name = "social-manager";
+    await execute({ action: "start", name, idea: "Draft only", answers: { purpose: "Draft copy", outcomes: "Useful drafts", boundaries: "Never publish", tools: [], delivery: "skill", placement: "same-repo" } }, ctx);
+    const draft = (body: string) => ({ requirements: [{ id: "R1", description: "Provide drafts", scenarios: ["A1"] }], files: [
+      { area: "skill" as const, path: "SKILL.md", content: `---\nname: social-manager\ndescription: Draft campaigns in Pi\n---\n${body}\n` },
+      { area: "evals" as const, path: "specification.yaml", content: "skill: social-manager\njudge_persona: Evaluate draft quality\nship_bar: { total: 1, min_pass: 1 }\nscenarios:\n  - id: A1\n    title: A useful draft\n    turns: [Draft an announcement]\n    env: { tools: [] }\n    checklist: [Provides a draft]\n" }] });
+    const times = (answer: { content: { text: string }[] }, word: string) => answer.content[0].text.split(word).length - 1;
+    const first = await execute({ action: "draft", name, draft: draft("FIRST") }, ctx), digest = (first.details as any).draftDigest;
+    expect(JSON.parse(first.content[0].text)).toMatchObject({ draftDigest: digest, issues: [], readyToApply: true, changes: [{ path: "SKILL.md", kind: "create" }, {}, {}], state: { draft: { data: { labelStatus: "proposed" } } } });
+    expect(times(first, "FIRST")).toBe(1);
+    expect(times(await execute({ action: "status", name }, ctx), "FIRST")).toBe(1);
+    const applied = await execute({ action: "apply", name, digest }, ctx);
+    expect(JSON.parse(applied.content[0].text)).toMatchObject({ status: "applied", files: [join(root, "skills", name, "SKILL.md"), expect.any(String), expect.any(String)] });
+    expect(times(applied, "FIRST")).toBe(0);
+    const second = await execute({ action: "draft", name, draft: draft("SECOND") }, ctx);
+    expect([times(second, "FIRST"), times(second, "SECOND")]).toEqual([1, 1]);
+  });
+
   it("returns actionable agent preparation for missing or unresolved review without asking the operator", async () => {
     const { root, ctx, name, taskPath, criteria, alternatives } = await prepareReview();
     ctx.ui.select = vi.fn(); ctx.ui.confirm = vi.fn();

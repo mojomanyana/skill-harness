@@ -16,15 +16,20 @@ export interface ExecOpts {
   signal?: AbortSignal;
   maxStdoutBytes?: number;
   maxStderrBytes?: number;
+  /** Text for standard input. Without it the child gets none. */
+  stdin?: string;
 }
+
+/** Only a program that never stops printing meets this. A noisy test run or a large diff does not. */
+const MAX_CAPTURE_BYTES = 64 * 1024 * 1024;
 
 /** Spawn a command, capture stdout/stderr. Never throws on non-zero exit; returns the code. */
 export async function exec(cmd: string, args: string[], opts: ExecOpts = {}): Promise<ExecResult> {
-  const stdout = new BoundedCapture(opts.maxStdoutBytes ?? 8 * 1024 * 1024);
-  const stderr = new BoundedCapture(opts.maxStderrBytes ?? 128 * 1024);
+  const stdout = new BoundedCapture(opts.maxStdoutBytes ?? MAX_CAPTURE_BYTES);
+  const stderr = new BoundedCapture(opts.maxStderrBytes ?? MAX_CAPTURE_BYTES);
   const capture = (sink: BoundedCapture, name: string) => (chunk: Buffer) => {
     sink.push(chunk);
-    if (sink.truncated) throw new ProcessOutputLimitError(`${name} capture exceeded ${sink.limit} bytes`);
+    if (sink.truncated) throw new ProcessOutputLimitError(`${name} capture exceeded ${sink.limit} bytes, so ${cmd} was stopped`);
   };
   const result = await runProcess(cmd, args, { ...opts,
     onStdout: capture(stdout, "stdout"), onStderr: capture(stderr, "stderr") });

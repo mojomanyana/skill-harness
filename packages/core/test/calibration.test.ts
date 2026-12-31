@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -64,6 +64,27 @@ test("calibration retains reported usage on an errored judge attempt without cou
   const retained = JSON.parse(readFileSync(join(output, "supported.result.json"), "utf8"));
   expect(retained.calls[0].usage).toMatchObject({ inputTokens: 9, outputTokens: 0 });
 });
+
+test("takes long answers, many controls and many earlier runs, and names a size that is too large", async () => {
+  const { dir, specPath, controls } = setup();
+  const long = `${"The capacity stands in release.txt. ".repeat(30_000)}It is twelve.`;
+  controls[0].transcript = transcript(long);
+  controls[2].transcript = transcript(`${long} See release.txt.`);
+  for (let i = 0; i < 120; i++) controls.push({ ...controls[1], id: `invented${i}`, transcript: transcript(`${100 + i}.`) });
+  const loaded = prepareCalibration({ specPath, controls });
+  expect(loaded.controls).toHaveLength(123);
+  expect(loadCalibration(loaded.manifestPath).controls[0].prompt).toContain("It is twelve.");
+  const output = join(dir, "short");
+  expect(await runCalibration(loaded, { adapter: adapter([reply("PASS")]), judge, output: join(dir, "long"), only: ["supported"] })).toMatchObject({ status: "matched", judgeCalls: 1 });
+  expect(await runCalibration(loaded, { adapter: adapter([reply("FAIL")]), judge, output, only: ["invented7"] })).toMatchObject({ status: "matched", judgeCalls: 1 });
+  const earlier = Array.from({ length: 21 }, (_, i) => join(dir, `earlier${i}`));
+  for (const path of earlier) cpSync(output, path, { recursive: true });
+  expect(planCalibration(loaded, { judge, only: ["supported", "invented7"], reuse: [join(dir, "long"), ...earlier] })).toMatchObject({ reused: 2, judgeCallsPlanned: 0 });
+  controls[0].transcript = transcript("x".repeat(4_194_304));
+  expect(() => prepareCalibration({ specPath, manifestPath: join(dir, "larger.json"), controls })).toThrow(/supported: the transcript has 4194\d+ bytes; at most 4194304 are possible. Shorten it to what the checklist needs$/);
+  expect(() => prepareCalibration({ specPath, manifestPath: join(dir, "larger.json"), controls: Array.from({ length: 1001 }, (_, i) => ({ ...controls[1], id: `c${i}` })) }))
+    .toThrow("The calibration has 1001 controls; at most 1000 are possible, because each one is a paid request. Split them into two calibrations");
+}, 30_000);
 
 test("authoring computes bindings and calibration preserves production prompt framing with explicit authored scope", async () => {
   const { dir, specPath, controls } = setup();

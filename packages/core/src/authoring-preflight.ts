@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative, isAbsolute, resolve } from "node:path";
 import type { Spec } from "./spec.js";
 import { MARKERS } from "./workspace.js";
+import { FIXTURE_LIMITS } from "./util/fixture-inventory.js";
 
 export interface AuthoringFinding {
   scenario: string;
@@ -85,9 +86,9 @@ export function fixtureInventory(root: string): string[] {
   const files: string[] = [];
   let entries = 0;
   const visit = (directory: string, prefix: string, depth = 0) => {
-    if (depth > 32) throw new Error("Fixture inventory exceeds 32 directory levels; select a smaller fixture");
+    if (depth > FIXTURE_LIMITS.depth) throw new Error(`Fixture inventory exceeds ${FIXTURE_LIMITS.depth} directory levels; select a smaller fixture`);
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (++entries > 4096) throw new Error("Fixture inventory exceeds 4096 entries; select a smaller fixture");
+      if (++entries > FIXTURE_LIMITS.entries) throw new Error(`Fixture inventory exceeds ${FIXTURE_LIMITS.entries} entries; select a smaller fixture`);
       if (entry.name === ".git" || entry.isSymbolicLink()) continue;
       const name = prefix + entry.name;
       if (entry.isDirectory()) visit(join(directory, entry.name), name + "/", depth + 1);
@@ -100,7 +101,7 @@ export function fixtureInventory(root: string): string[] {
 
 /** Optional text inventory for offline lint. Bounded; never expands the judge's input. */
 export function authoringEvidenceProfile(specDir: string) {
-  let remaining = 2 * 1024 * 1024;
+  let remaining = 256 * 1024 * 1024;
   const cache = new Map<string, string | null>();
   const text = (file: string): string | null => {
     const path = resolve(specDir, file);
@@ -109,7 +110,7 @@ export function authoringEvidenceProfile(specDir: string) {
     try {
       const rel = relative(realpathSync(specDir), realpathSync(path));
       const stat = statSync(path), size = stat.size;
-      if (!stat.isFile() || isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\") || size > 65536 || size > remaining) return null;
+      if (!stat.isFile() || isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\") || size > 4 * 1024 * 1024 || size > remaining) return null;
       remaining -= size;
       value = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
     } catch { /* Unreadable/binary source is not invented as empty evidence. */ }

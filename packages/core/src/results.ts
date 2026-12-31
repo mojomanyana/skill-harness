@@ -149,7 +149,9 @@ export interface Judgment {
   /** One validation-guided retry after an invalid structured reply. */
   judgeRetries?: 1;
   /** Content-addressed private input artifact; preserves exact prompts and execution coverage. */
-  input?: { artifact: string; sha256: string; execution: "verified" | "unknown"; trace_sha256?: string };
+  input?: { artifact: string; sha256: string; execution: "verified" | "unknown"; trace_sha256?: string;
+    /** What this judge was not shown, one sentence each. Absent when it saw everything that was recorded. */
+    not_shown?: string[] };
 }
 
 export interface AdjudicationResult {

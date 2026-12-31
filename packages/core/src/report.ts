@@ -1,4 +1,4 @@
-import { runSummaryLines, summarizeRun, requestedSubject } from "./run-summary.js";
+import { judgedInPart, runSummaryLines, summarizeRun, requestedSubject } from "./run-summary.js";
 import { modelProfileLabel } from "./adapters/types.js";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -23,6 +23,8 @@ export interface RunColumn {
   metrics: AggregateMetrics;
   cells: Record<string, {
     judge_verdict: string; judge_reason: string; suspect: boolean;
+    /** What the judge was not shown; absent when it saw everything that was recorded. */
+    judged_in_part?: string;
     /** Objective trace-gate outcome, when the scenario declared `assert.trace`. */
     objective?: { status: string; detail: string };
     reps?: number; passes?: number; clean?: number; flakiness?: number;
@@ -127,6 +129,7 @@ export function collectReport(skillDir: string): ReportData {
             : {}),
           judge_verdict: s.judge_verdict,
           judge_reason: s.judge_reason,
+          ...(judgedInPart(s) ? { judged_in_part: judgedInPart(s) } : {}),
           suspect: s.suspect ?? false, // suspect defaults false for older results that predate the field
           reps: s.reps,
           passes: s.passes,

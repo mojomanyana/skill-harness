@@ -53,8 +53,10 @@ test("bounded references reject binary/oversized content and response tasks neve
   const scenario = parseSpec(JSON.stringify(document()), "test").scenarios[0];
   writeFileSync(join(root, "source.txt"), Buffer.from([0xff, 0xfe]));
   expect(() => resolveJudgeReferences(scenario, root)).toThrow();
-  writeFileSync(join(root, "source.txt"), "x".repeat(65_537));
-  expect(() => resolveJudgeReferences(scenario, root)).toThrow(/65536/);
+  writeFileSync(join(root, "source.txt"), `${"A long source. ".repeat(50_000)}The end.`);
+  expect(resolveJudgeReferences(scenario, root)[0].text).toMatch(/The end\.$/);
+  writeFileSync(join(root, "source.txt"), "x".repeat(4_194_305));
+  expect(() => resolveJudgeReferences(scenario, root)).toThrow("Judge reference source.txt has 4194305 bytes; all selected files together may have 4194304. Select a smaller file or an excerpt.");
   const base = { ...scenario, judgeReferences: undefined, mode: "seeded" as const };
   const input = { skill: "demo", persona: "judge", scenario: base, transcript: ">>> USER:\nx\n<<< ASSISTANT:\nanswer\n=== SEEDED GATES ===\n=== STAGED DIFF ===\n+code" };
   expect(buildJudgePrompt(input)).not.toContain("Grade what the diff shows the code DOES");

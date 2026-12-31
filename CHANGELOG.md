@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Long texts reach the judge and the tested model whole. A prompt or a skill that does not fit on a command line goes through standard input or a file. The judge gets up to 1,000 tool calls (before: 32), 4 MiB of reference text (64 KiB) and 400,000 bytes of a code change (64,000).
+- When the judge saw only a part of a run, the result says so beside the verdict, also when the scenario passed: in the scorecard, after `grade` and `regate`, and on the review page.
+- Saved traces keep long arguments of tool calls, so a check of a long handoff no longer fails because the trace was cut.
+- A run that prints a lot or looks at pictures no longer stops the whole evaluation. Pi's error output is kept with its end, where the reason stands.
+- Tests of a model's code that hang or print without end, and a change above 64 MiB, cost the verdict of that one case. Before, the whole evaluation ended or the model was asked and paid twice. On Windows a program that is stopped ends with everything it started.
+- The judge reads both ends of very long test output, and the result says what was left out.
+- A fixture with 10,000 files no longer fails on Windows because Git remarks on the line ends of each file.
+- A task or a judge prompt that starts with "-" or "@" reaches the model. Before, Pi took it for an option or a file and the run failed.
+- `skill_author` returns each text of a draft once, not three to five times. The answer stays in the model's context.
+- Lessons, drafts, contract reviews, calibrations, fixtures and saved runs may be far larger. What is still refused is named with its size, the size that is possible and what to do.
+- A long note on the review page keeps every letter, and no cut leaves half of a character.
+
 ## 1.3.0-v4.2 - 2026-12-28
 
 - Compare an original and proposed project skill through separately approved Pi evaluations and validate saved answers and grades before offering adoption.

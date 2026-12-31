@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { exec } from "../src/util/exec.js";
-import { BoundedCapture, isProcessControlError, runProcess, withProcessScope, type ProcessObservation } from "../src/util/process.js";
+import { BoundedCapture, EndsCapture, isProcessControlError, runProcess, withProcessScope, type ProcessObservation } from "../src/util/process.js";
 
 describe("bounded process execution", () => {
   it("keeps complete UTF-8 output and ordinary exit codes, with metadata-only observations", async () => {
@@ -36,6 +36,32 @@ describe("bounded process execution", () => {
     expect(records[0].reason).toBe("output-limit");
   });
 
+  it("keeps both ends of a long text and counts what is missing", () => {
+    const text = (...chunks: string[]) => { const ends = new EndsCapture(10, "output"); for (const chunk of chunks) ends.push(Buffer.from(chunk)); return ends.text(); };
+    const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+    expect(text(...alphabet)).toBe("abcdefghij\n[… 16 bytes of output left out …]\n0123456789");
+    expect(text(alphabet)).toBe(text(...alphabet));
+    expect(text("a".repeat(7), "b".repeat(13))).toBe("a".repeat(7) + "b".repeat(13));
+    expect(text()).toBe("");
+  });
+
+  it("never leaves a piece of a character at the two cuts", () => {
+    const line = "aé日🙂";
+    for (let each = 4; each < 24; each++) {
+      const whole = line.repeat(20), ends = new EndsCapture(each, "output");
+      for (const byte of Buffer.from(whole)) ends.push(Buffer.from([byte]));
+      const [, head, missing, tail] = /^(.*)\n\[… (\d+) bytes of output left out …\]\n(.*)$/s.exec(ends.text())!;
+      expect(whole.startsWith(head) && whole.endsWith(tail)).toBe(true);
+      expect(Buffer.byteLength(head + tail) + Number(missing)).toBe(Buffer.byteLength(whole));
+    }
+  });
+
+  it("gives a long text through standard input, and a child that does not read it still ends normally", async () => {
+    const stdin = `${"A long prompt. ".repeat(100_000)}🙂 The end.`;
+    expect((await exec(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], { stdin })).stdout).toBe(stdin);
+    expect(await exec(process.execPath, ["-e", "console.log('done')"], { stdin })).toMatchObject({ code: 0, stdout: "done\n" });
+  });
+
   it("aborts a running child and refuses a subsequent spawn in the same cancelled scope", async () => {
     const controller = new AbortController();
     const records: ProcessObservation[] = [];
@@ -68,6 +94,16 @@ function running(pid: number): boolean {
     return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0] !== "Z";
   } catch { return false; }
 }
+
+it("keeps the time limit while a program prints faster than its output can be read", async () => {
+  // It ends by itself after 5 seconds, so that a lost time limit shows as a failure and not as a test that hangs.
+  const script = `const text = "x".repeat(65536), end = Date.now() + 5000;
+    const print = () => { while (process.stdout.write(text)) if (Date.now() > end) process.exit(); process.stdout.once("drain", print); }; print();`;
+  const result = await runProcess(process.execPath, ["-e", script], { timeoutMs: 500, maxOutputBytes: Number.MAX_SAFE_INTEGER,
+    onStdout() { const until = performance.now() + 3; while (performance.now() < until); } });
+  expect(result.observation.reason).toBe("timeout");
+  expect(result.observation.durationMs).toBeLessThan(4_000);
+}, 15_000);
 
 describe.skipIf(process.platform !== "linux")("Linux owned process groups", () => {
   it("kills a TERM-resistant child and descendant on timeout, without waiting for inherited pipes forever", async () => {

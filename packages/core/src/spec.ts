@@ -3,6 +3,9 @@ import yaml from "js-yaml";
 import type { WorkspaceKind } from "./workspace.js";
 import { parseTraceAssert, type TraceAssert } from "./trace-gates.js";
 
+/** About as much as the largest models read at once. */
+const JUDGE_CONTEXT_BYTES = 4 * 1024 * 1024;
+
 export type ScenarioMode = "inline" | "seeded";
 
 export interface ScenarioAssert {
@@ -335,8 +338,12 @@ export function parseSpec(text: string, file: string): Spec {
     }
 
     if (s.judge_context !== undefined) {
-      if (typeof s.judge_context !== "string" || s.judge_context.trim() === "" || Buffer.byteLength(s.judge_context, "utf8") > 65_536) {
-        throw new SpecError(`scenario \`${id}\` \`judge_context\` must be a non-empty string of at most 65536 UTF-8 bytes`, file);
+      if (typeof s.judge_context !== "string" || s.judge_context.trim() === "") {
+        throw new SpecError(`scenario \`${id}\` \`judge_context\` must be a non-empty string`, file);
+      }
+      const size = Buffer.byteLength(s.judge_context, "utf8");
+      if (size > JUDGE_CONTEXT_BYTES) {
+        throw new SpecError(`scenario \`${id}\` \`judge_context\` has ${size} UTF-8 bytes; it may have at most ${JUDGE_CONTEXT_BYTES}. Shorten it to the part that the checklist needs`, file);
       }
       scenario.judgeContext = s.judge_context;
     }
@@ -348,9 +355,9 @@ export function parseSpec(text: string, file: string): Spec {
     }
     if (s.judge_references !== undefined) {
       assertStringList(s.judge_references, id, "judge_references", file);
-      if (s.judge_references.length > 16 || new Set(s.judge_references).size !== s.judge_references.length ||
+      if (new Set(s.judge_references).size !== s.judge_references.length ||
           s.judge_references.some(path => !path || /[\\\\:\x00-\x1f]/.test(path) || path.startsWith("/") || path.split("/").some(part => !part || part === "." || part === ".."))) {
-        throw new SpecError(`scenario \`${id}\` \`judge_references\` requires at most 16 unique relative POSIX file paths without traversal`, file);
+        throw new SpecError(`scenario \`${id}\` \`judge_references\` requires unique relative POSIX file paths without traversal`, file);
       }
       scenario.judgeReferences = s.judge_references;
     }

@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { open, opendir } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 
 /**
  * On Windows, npm global CLIs (like `pi`) are installed as `.cmd` shims that `spawn(..., { shell: false })`
@@ -124,6 +125,47 @@ export class BoundedCapture {
   }
 }
 
+/**
+ * Keeps the start and the end of a stream that is only read by people, such as
+ * error output: the start names the program, the reason stands at the end. What
+ * lies between is counted, and the text says how much is missing.
+ */
+export class EndsCapture {
+  private head: Buffer[] = [];
+  private tail: Buffer[] = [];
+  private headBytes = 0;
+  private tailBytes = 0;
+  /** Bytes left out so far; final after text(). */
+  missing = 0;
+  constructor(readonly each: number, readonly name: string) {}
+  push(chunk: Buffer): void {
+    const first = chunk.subarray(0, this.each - this.headBytes);
+    if (first.length) { this.head.push(first); this.headBytes += first.length; }
+    const rest = chunk.subarray(first.length);
+    if (!rest.length) return;
+    this.tail.push(rest); this.tailBytes += rest.length;
+    // Joined only now and then, so that many small chunks stay cheap.
+    if (this.tailBytes > 2 * this.each) this.trim();
+  }
+  private trim(): void {
+    if (this.tailBytes <= this.each) return;
+    this.missing += this.tailBytes - this.each;
+    this.tail = [Buffer.from(Buffer.concat(this.tail).subarray(-this.each))];
+    this.tailBytes = this.each;
+  }
+  text(): string {
+    this.trim();
+    const head = Buffer.concat(this.head), tail = Buffer.concat(this.tail);
+    if (!this.missing) return Buffer.concat([head, tail]).toString("utf8");
+    // What the two cuts left of a character belongs to the missing part.
+    const start = new StringDecoder("utf8").write(head);
+    let skip = 0;
+    while (skip < 3 && (tail[skip] & 0xc0) === 0x80) skip++;
+    const missing = this.missing + skip + Math.max(0, head.length - Buffer.byteLength(start));
+    return `${start}\n[… ${missing} bytes of ${this.name} left out …]\n${tail.subarray(skip).toString("utf8")}`;
+  }
+}
+
 interface ProcSample { pid: number; start: string; children: number[]; rss: number | null; user: number; system: number; read: number | null; write: number | null }
 const MAX_PROCESSES = 128;
 const MAX_THREADS = 16;
@@ -182,6 +224,9 @@ function groupExists(pid: number): boolean | null {
   catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH" ? false : null; }
 }
 
+/** Ends a program on Windows with all that it started: ending only cmd.exe would leave the tests behind it running. */
+const endTree = (pid: number): boolean => spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(pid), "/t", "/f"], { stdio: "ignore", timeout: 5_000 }).status === 0;
+
 export interface ProcessOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
@@ -189,6 +234,8 @@ export interface ProcessOptions {
   signal?: AbortSignal;
   /** Total stream traffic ceiling, independent of how much a consumer retains. */
   maxOutputBytes?: number;
+  /** Text for standard input. Without it the child gets none. */
+  stdin?: string;
   onStdout?: (chunk: Buffer) => void;
   onStderr?: (chunk: Buffer) => void;
   onStdoutEnd?: () => void;
@@ -226,7 +273,7 @@ export function runProcess(command: string, args: string[], options: ProcessOpti
       const targetEnv = options.env ?? process.env;
       const target = resolveSpawnTarget(command, args, targetEnv);
       child = spawn(target.cmd, target.argv, { cwd: options.cwd, env: targetEnv,
-        stdio: ["ignore", "pipe", "pipe"], detached: linux, ...(target.shell ? { shell: true } : {}) });
+        stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: linux, ...(target.shell ? { shell: true } : {}) });
     } catch (error) { reject(error); return; }
     record.pid = child.pid ?? null;
     let done = false, closed = false, terminating = false, rootExited = false;
@@ -240,7 +287,7 @@ export function runProcess(command: string, args: string[], options: ProcessOpti
     const send = (name: NodeJS.Signals) => {
       try {
         if (linux && child.pid) process.kill(-child.pid, name);
-        else if (!rootExited) child.kill(name);
+        else if (!rootExited && !(process.platform === "win32" && child.pid && endTree(child.pid))) child.kill(name);
         if (name === "SIGTERM") record.cleanup.termSent = true;
         else record.cleanup.killSent = true;
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") gap("process-signal-failed"); }
@@ -258,7 +305,7 @@ export function runProcess(command: string, args: string[], options: ProcessOpti
       clearTimeout(timeout); clearInterval(interval); clearTimeout(force); clearTimeout(finalTimer);
       signal?.removeEventListener("abort", abort);
       await sampleInFlight;
-      child.stdout?.destroy(); child.stderr?.destroy();
+      child.stdin?.destroy(); child.stdout?.destroy(); child.stderr?.destroy();
       publish();
       resolve({ code: record.code, observation: record, error: failure });
     };
@@ -276,6 +323,7 @@ export function runProcess(command: string, args: string[], options: ProcessOpti
       }, grace);
     };
     const abort = () => stop("aborted", new ProcessControlError("aborted", "Process execution aborted"));
+    const timedOut = () => stop("timeout", new Error(`Process timed out after ${options.timeoutMs}ms`));
     const publishSample = () => {
       if (done || terminating || performance.now() - lastPublishedSample < 5000) return;
       lastPublishedSample = performance.now();
@@ -328,12 +376,19 @@ export function runProcess(command: string, args: string[], options: ProcessOpti
     const consume = (kind: "stdout" | "stderr", chunk: Buffer) => {
       record[kind === "stdout" ? "stdoutBytes" : "stderrBytes"] += chunk.length;
       if (done || terminating) return;
+      // On Windows Node goes on reading while a program prints, and a timer waits for as long as that lasts.
+      if (options.timeoutMs && performance.now() - started > options.timeoutMs) return timedOut();
       if (record.stdoutBytes + record.stderrBytes > outputLimit) {
-        stop("output-limit", new ProcessOutputLimitError("Process stream byte limit exceeded")); return;
+        stop("output-limit", new ProcessOutputLimitError(`Process stream byte limit exceeded: ${command} printed more than ${outputLimit} bytes and was stopped`)); return;
       }
       try { (kind === "stdout" ? options.onStdout : options.onStderr)?.(chunk); }
       catch (error) { stop("output-limit", error instanceof Error ? error : new Error("Process capture failed")); }
     };
+    if (options.stdin !== undefined) {
+      // A child that ends without reading is judged by its exit code, not by a broken pipe.
+      child.stdin!.on("error", () => gap("standard-input-not-read"));
+      child.stdin!.end(options.stdin);
+    }
     child.stdout!.on("data", chunk => consume("stdout", Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
     child.stderr!.on("data", chunk => consume("stderr", Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
     child.stdout!.on("end", () => {
@@ -359,6 +414,6 @@ export function runProcess(command: string, args: string[], options: ProcessOpti
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
     if (options.timeoutMs !== undefined && options.timeoutMs > 0)
-      timeout = setTimeout(() => stop("timeout", new Error(`Process timed out after ${options.timeoutMs}ms`)), options.timeoutMs);
+      timeout = setTimeout(timedOut, options.timeoutMs);
   });
 }

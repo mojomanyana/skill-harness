@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -133,6 +133,24 @@ test("source instructions cannot alone authorize requirements while a task-selec
   expect(prepare([taskMethod]).task.obligations[0].kind).toBe("explicit-method");
   expect(prepare([{ ...context.obligations[0], kind: "derived", rationale: "Claiming the draft was sent would violate the explicit unsent boundary." }]).task.obligations[0].kind).toBe("derived");
   // Exact anchors prove content identity, not semantic entailment: the API deliberately makes no semantic approval claim.
+});
+
+test("reviews a long method, many sources and many obligations, and names a file that is too large", () => {
+  const context = setup();
+  const sourceFiles = Array.from({ length: 40 }, (_, i) => join(context.root, `source${i}.txt`));
+  for (const path of sourceFiles) writeFileSync(path, "One fact.\n");
+  writeFileSync(context.methodFiles[0], `${"Write short sentences. ".repeat(130_000)}\nName the product once.\n`);
+  const selection = { ...context, sourceFiles };
+  const task = inspectAuthoringTaskContract(selection);
+  expect(task.sources.find(s => s.kind === "method")!.text).toMatch(/Name the product once\.\n$/);
+  const obligations = Array.from({ length: 1_500 }, (_, i) => ({ ...context.obligations[0], id: `draft${i}`,
+    anchors: Array.from({ length: i ? 1 : 50 }, () => context.obligations[0].anchors[0]) }));
+  const { taskPath } = prepareAuthoringTaskContract({ ...selection, expectedInputSha256: task.inputSha256, obligations });
+  const complete = completeAuthoringContractReview({ ...context.review, taskPath, criteria: [{ ...context.review.criteria[0], obligationIds: ["draft1499"] }] });
+  expect(complete.review).toMatchObject({ status: "current", issues: [] });
+  expect(() => prepareAuthoringTaskContract({ ...selection, expectedInputSha256: task.inputSha256, obligations: [...obligations, obligations[7]] })).toThrow("draft7");
+  truncateSync(sourceFiles[3], 64 * 1024 * 1024 + 1);
+  expect(() => inspectAuthoringTaskContract(selection)).toThrow(/source3\.txt has 67108865 bytes; .* at most 67108864. Use a smaller fixture or select fewer files$/);
 });
 
 test("rejects mismatched alternative controls, controls changed after review, redirected files and record mutation", () => {

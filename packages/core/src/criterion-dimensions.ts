@@ -64,13 +64,17 @@ const dimensions: ReportedCriterionDimension[] = ["task-correctness", "method-co
 const digest = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 const groups = (): DimensionGroups => Object.fromEntries(dimensions.map(d => [d, { pass: 0, fail: 0, unavailable: 0 }])) as DimensionGroups;
 
+/** A judge input holds the whole prompt, up to twice, with references of up to 4 MiB. */
+const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 /** Reporting reads only selected, bounded files; an escaping link is missing evidence. */
 function artifact(runDir: string, name: string): Buffer {
   if (name !== basename(name) || name === "." || name === "..") throw new Error("artifact path is outside the run");
   const file = resolve(runDir, name);
   const rel = relative(realpathSync(runDir), realpathSync(file));
   if (isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep)) throw new Error("artifact link is outside the run");
-  if (!statSync(file).isFile() || statSync(file).size > 8 * 1024 * 1024) throw new Error("artifact is not a bounded regular file");
+  const info = statSync(file);
+  if (!info.isFile()) throw new Error("artifact is not a regular file");
+  if (info.size > MAX_ARTIFACT_BYTES) throw new Error(`artifact has ${info.size} bytes, more than ${MAX_ARTIFACT_BYTES}`);
   return readFileSync(file);
 }
 const text = (bytes: Buffer) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);

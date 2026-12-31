@@ -201,6 +201,8 @@ describe("seedArmDefinitions", () => {
     const ambient = mkdtempSync(join(tmpdir(), "sh-ambient-full-"));
     writeFileSync(join(ambient, "leaky.md"), "---\nname: leaky\n---\n", "utf8");
     expect(() => seedArmDefinitions(armWith({}), root, ws, { ambientSkillsDir: ambient })).toThrow(/leaky|ambient/i);
+    for (let i = 1; i <= 25; i++) writeFileSync(join(ambient, `extra${i}.md`), "", "utf8");
+    expect(() => seedArmDefinitions(armWith({}), root, ws, { ambientSkillsDir: ambient })).toThrow(/ and 6 more\)/);
   });
 
   it("is a no-op for the control arm", () => {

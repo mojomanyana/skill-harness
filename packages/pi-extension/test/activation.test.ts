@@ -1,11 +1,10 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import factory from "../src/index.js";
 import { HARNESS_TOOL_NAMES, promptWantsHarness, toolResultWantsHarness } from "../src/activation.js";
-import { handleAuthoringCommand, skillAuthorTool } from "../src/authoring.js";
-import { skillCheckRunTool } from "../src/tool.js";
+import { handleAuthoringCommand } from "../src/authoring.js";
 
 type Handler = (event?: unknown, ctx?: unknown) => unknown;
 
@@ -71,6 +70,20 @@ describe("Harness tool activation", () => {
     expect(harnessActive(active())).toEqual([...HARNESS_TOOL_NAMES]);
   });
 
+  // Such a message joins the running turn: Pi reports it with "input", and no before_agent_start follows.
+  it("activates when a message about skills arrives while Pi is working", async () => {
+    for (const streamingBehavior of ["steer", "followUp"]) {
+      const { pi, emit, active } = fakePi();
+      factory(pi);
+      await emit("before_agent_start", { prompt: "What is in the README?" });
+      await emit("input", { text: "Use the shorter title.", source: "interactive", streamingBehavior });
+      await emit("input", { text: "/skill:build fix the paginate bug", source: "interactive", streamingBehavior });
+      expect(harnessActive(active()), streamingBehavior).toEqual([]);
+      await emit("input", { text: "Also create a skill that drafts release notes", source: "interactive", streamingBehavior });
+      expect(harnessActive(active()), streamingBehavior).toEqual([...HARNESS_TOOL_NAMES]);
+    }
+  });
+
   it("activates after a skill or specification edit, and on /skill-harness create", async () => {
     const edited = fakePi();
     factory(edited.pi);
@@ -98,9 +111,19 @@ describe("Harness tool activation", () => {
     await expect(emit("before_agent_start", { prompt: "test the ponytail skill" })).resolves.toBeUndefined();
   });
 
-  it("keeps skill_check_run declarable under an explicit --tools allowlist", () => {
-    expect(skillCheckRunTool.exposure).toBe("direct");
-    expect(skillAuthorTool.exposure).toBe("deferred");
+  // Pi's tool_search finds inactive tools with the exposure "deferred" or "codemode". Two of these tools had "deferred",
+  // so a search for a sub-agent or a saved note loaded their long descriptions into work that has nothing to do with skills.
+  it("keeps every Harness tool out of tool_search, and declarable under an explicit --tools allowlist", () => {
+    const { pi, registered } = fakePi();
+    factory(pi);
+    expect(registered.map(tool => [tool.name, tool.exposure]).sort()).toEqual([...HARNESS_TOOL_NAMES].sort().map(name => [name, "direct"]));
+  });
+
+  // The skill is what brings the tools when the user never says "skill". One sentence is enough to find it; every request pays for more.
+  it("offers this package's skill to the model with one sentence", () => {
+    const head = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(ownSkill, "utf8"))![1];
+    expect(head).toMatch(/^description: Create, test and improve [^.\n]+\.$/m);
+    expect(head).not.toContain("disable-model-invocation");
   });
 });
 
@@ -120,6 +143,24 @@ describe("activation triggers", () => {
     expect(promptWantsHarness(block("build", "Use this skill for every change. Read the skills list.", "fix the paginate bug"))).toBe(false);
     expect(promptWantsHarness(block("build", "Use this skill.", "then improve the review skill"))).toBe(true);
     expect(promptWantsHarness(block("skill-harness", "Develop skills in Pi"))).toBe(true);
+  });
+
+  it("counts a typed /skill: command like its expansion", () => {
+    expect(promptWantsHarness("/skill:build fix the paginate bug")).toBe(false);
+    expect(promptWantsHarness("/skill:build")).toBe(false);
+    expect(promptWantsHarness("/skill:build then improve the review skill")).toBe(true);
+    expect(promptWantsHarness("/skill:skill-harness")).toBe(true);
+  });
+
+  // Pi's read tool takes all of these. Without the tools, the model holds instructions it cannot follow.
+  it("knows this package's skill file in every spelling that Pi reads", () => {
+    const own = "C:\\Users\\a\\.pi\\agent\\npm\\node_modules\\skill-harness\\SKILL.md";
+    for (const path of [own, own.replace("C:", "c:"), own.toLowerCase(), own.replaceAll("\\", "/"), `@${own}`, "/c/Users/a/.pi/agent/npm/node_modules/skill-harness/SKILL.md", "~\\.pi\\agent\\npm\\node_modules\\skill-harness\\SKILL.md"]) {
+      expect(toolResultWantsHarness({ toolName: "read", input: { path } }, tmpdir(), [own]), path).toBe(true);
+    }
+    for (const path of ["C:\\Users\\a\\skill-harness\\README.md", "C:\\Users\\a\\my-skill-harness\\SKILL.md", "skills/build/SKILL.md"]) {
+      expect(toolResultWantsHarness({ toolName: "read", input: { path } }, tmpdir(), [own]), path).toBe(false);
+    }
   });
 
   it("matches only successful relevant tool results", () => {

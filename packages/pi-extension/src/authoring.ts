@@ -8,7 +8,7 @@ import {
   inspectAuthoring, applyAuthoring, type AuthoringAnswers, type AuthoringDraft,
   loadCalibration, prepareCalibration, resolveJudgeReferences, type CalibrationControl,
   inspectAuthoringTaskContract, prepareAuthoringTaskContract, completeAuthoringContractReview, describeAuthoringExecutionContext,
-  inspectAuthoringContractReview, acceptAuthoringContractReview,
+  inspectAuthoringContractReview, acceptAuthoringContractReview, firstChars,
   type AuthoringContractObligation, type AuthoringCriterionJustification, type AuthoringMinimalAlternative,
 } from "@skill-harness/core";
 import type { CmdCtx, ExtensionAPI } from "./commands.js";
@@ -112,7 +112,7 @@ function labelSummary(selected: ReturnType<typeof loadCalibration>, summary: str
   const pass = selected.controls.filter(control => control.expected === "PASS").length;
   const short = (value: string) => {
     const line = value.replace(/\s+/g, " ").trim();
-    return line.length > 180 ? `${line.slice(0, 177)}…` : line;
+    return line.length > 180 ? `${firstChars(line, 177)}…` : line;
   };
   return [
     `Proposed labels: ${pass} PASS, ${selected.controls.length - pass} FAIL.`,
@@ -232,7 +232,8 @@ export function assertTraceBinding(controlId: string, trace: unknown): void {
 export const skillAuthorTool = {
   name: "skill_author",
   label: "Develop skill",
-  exposure: "deferred" as const,
+  // Not "deferred": Pi's tool_search would bring it into work that has nothing to do with skills (activation.ts).
+  exposure: "direct" as const,
   defaultActive: false,
   description: "Read the installed evaluation schema and example with action reference (no name/project/model needed). Create or resume a Pi skill project from an idea, collect one necessary answer, validate a complete skill/eval draft, and safely apply it. The current Pi model authors content; this tool makes no model calls. Generated skills require Pi only, with an optional separate pi-daddy wrapper.",
   promptGuidelines: [
@@ -375,9 +376,21 @@ export const skillAuthorTool = {
       case "review-controls": result = await reviewControls(root, params, ctx); break;
       default: throw new Error("Unknown authoring action");
     }
-    return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }], details: result };
+    return { content: [{ type: "text" as const, text: JSON.stringify(eachTextOnce(result), null, 2) }], details: result };
   },
 };
+
+/**
+ * The saved state holds each file of a draft two or three times more than `changes`
+ * does, or than the project after an apply. The answer stays in the model's context,
+ * so it leaves those copies out.
+ */
+function eachTextOnce(result: any): unknown {
+  const draft = result?.state?.draft;
+  if (!draft) return result;
+  const { files: _files, ...data } = draft.data;
+  return { ...result, state: { ...result.state, draft: { digest: draft.digest, data } } };
+}
 
 export function registerAuthoring(pi: ExtensionAPI): void {
   pi.registerTool(skillAuthorTool);

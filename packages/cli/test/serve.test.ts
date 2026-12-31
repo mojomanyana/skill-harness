@@ -86,6 +86,16 @@ describe("review server /save override rules", () => {
     expect(overrides[0]).toMatchObject({ id: "A1", override: "PASS", note: "judge missed the greeting" });
   });
 
+  test("a long note arrives whole, whatever letters it has", async () => {
+    // One byte more or less before it moves the borders between the pieces in which a request arrives.
+    for (const shift of ["", "x", "xx"]) {
+      const note = `${shift}${"é日本🙂 ".repeat(40_000)}The end.`;
+      expect((await save({ col: 0, scenarioId: "A1", override: "PASS", note })).status).toBe(200);
+      expect(readResults(runDir).scenarios[0].note === note).toBe(true);
+    }
+    expect((await save({ col: 0, scenarioId: "A1", override: "PASS", note: "judge missed the greeting" })).status).toBe(200);
+  });
+
   test("note-only save (no override) still upgrades a stale legacy .gitignore", async () => {
     const giPath = join(skillDir, "tests", "results", ".gitignore");
     writeFileSync(giPath, "old body\n", "utf8");

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -17,10 +17,40 @@ function trialContextFlags(prompt: string) {
     throw new Error("Paired tasks require a literal message");
   const filter = fileURLToPath(new URL("../../skill-harness/pair-context.mjs", import.meta.url));
   if (createHash("sha256").update(readFileSync(filter)).digest("hex") !==
-      "bd1dd7db28b17f42038562e919adda4d584f7c52fb8a73ed9e037b9662d252c1")
+      "aaeca42fd94afac59ff7a46205dd6d45422f341080a7e061f6eaeeb8d18fd9d4")
     throw new Error("Paired prompt filter unavailable");
   return ["--no-prompt-templates", "--extension", filter,
     "--system-prompt", "You are an assistant in a controlled evaluation. No tools are available."];
+}
+
+/**
+ * A command line holds 32,767 characters on Windows and 128 KiB per argument on
+ * Linux. A judge prompt carries a whole transcript, and a skill can be long, too:
+ * the start failed with "spawn ENAMETOOLONG" after the subject was paid for.
+ */
+const LINE_ROOM = process.platform === "win32" ? 30_000 : 120_000;
+const lineLength = (args: string[]) =>
+  args.reduce((sum, arg) => sum + Buffer.byteLength(arg) + (arg.match(/["\\]/g)?.length ?? 0) + 3, 0);
+
+/**
+ * Start Pi with this message. What does not fit into the command line goes around
+ * it, in the two ways Pi offers: the message through standard input, the text for
+ * the system prompt through a file that the option names. Pi takes a message that
+ * starts with "-" or "@" for an option or a file, so it goes through standard input,
+ * too. There Pi drops the white space at both ends.
+ */
+async function withMessage<T>(args: string[], message: string, start: (args: string[], stdin?: string) => Promise<T>): Promise<T> {
+  if (!/^[@-]/.test(message) && lineLength([...args, message]) <= LINE_ROOM) return start([...args, "-p", message]);
+  const append = args.indexOf("--append-system-prompt") + 1;
+  if (!append || lineLength(args) <= LINE_ROOM) return start([...args, "-p"], message);
+  const dir = mkdtempSync(join(tmpdir(), "sc-pi-prompt-"));
+  try {
+    const file = join(dir, "append.md");
+    writeFileSync(file, args[append], { mode: 0o600 });
+    return await start([...args.slice(0, append), file, ...args.slice(append + 1), "-p"], message);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function subjectVersionFailure(version: string | null, expected: string | null | undefined): string | null {
@@ -204,14 +234,15 @@ export const piAdapter: HarnessAdapter = {
     for (let i = 0; i < total; i++) {
       const turnFlags = session === null ? ["--no-session"]
         : i === 0 ? ["--session-dir", session] : ["--session-dir", session, "-c"];
-      const args = [...flags, ...common, ...turnFlags, "-p", req.turns[i]];
+      const args = [...flags, ...common, ...turnFlags];
       const piVersion = await this.version!({ cwd: req.cwd, env });
       const failure = subjectVersionFailure(piVersion, expectedPiVersion);
       if (failure) return withProviderFailure(withExecutionFailure(parts.join("\n"), failure), providerFailure);
       // Direct adapter callers may omit the recorded identity; bind later turns
       // to the first qualified selection in that case.
       if (expectedPiVersion === undefined) expectedPiVersion = piVersion;
-      const r = await exec("pi", args, { cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS, env });
+      const r = await withMessage(args, req.turns[i], (args, stdin) =>
+        exec("pi", args, { cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS, env, ...(stdin === undefined ? {} : { stdin }) }));
       parts.push(header(i + 1, total, req.turns[i]));
       parts.push(`<<< ASSISTANT:\n${r.stdout.trim()}\n`);
       if (r.code !== 0) {
@@ -274,14 +305,15 @@ export const piAdapter: HarnessAdapter = {
           : i === 0
             ? ["--session-dir", session]
             : ["--session-dir", session, "-c"];
-      const args = [...flags, ...common, "--mode", "json", ...turnFlags, "-p", req.turns[i]];
+      const args = [...flags, ...common, "--mode", "json", ...turnFlags];
 
       const piVersion = await this.version!({ cwd: req.cwd, env });
       executionFailure = subjectVersionFailure(piVersion, expectedPiVersion);
       if (executionFailure) break;
       if (expectedPiVersion === undefined) expectedPiVersion = piVersion;
-      const r = await runPiJson({
+      const r = await withMessage(args, req.turns[i], (args, stdin) => runPiJson({
           args,
+          stdin,
           cwd: req.cwd,
           timeoutMs: PI_TIMEOUT_MS,
           piVersion,
@@ -292,7 +324,7 @@ export const piAdapter: HarnessAdapter = {
           turn: i,
           homeDir: homedir(),
           env,
-        });
+        }));
 
       // A stream with no terminal events at all is not evidence of a clean run.
       // Fail loudly here rather than let an empty trace satisfy a `forbid_calls`
@@ -349,9 +381,9 @@ export const piAdapter: HarnessAdapter = {
     const args = ["--no-skills", "--no-context-files", "--no-extensions", "--no-session", "--no-tools", "--no-mcp",
       ...(req.trialContext ? [...trialContextFlags(req.prompt), "--append-system-prompt", "Grade only the supplied material."] : []),
       "--provider", req.model.provider, "--model", req.model.model,
-      ...(req.model.thinking ? ["--thinking", req.model.thinking] : []), "--mode", "json", "-p", req.prompt];
-    const result = await runPiJson({ args, cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS, piVersion: version,
-      subject: req.model, scenarioId: "(judge)", mode: "red", rep: 0, turn: 0, homeDir: homedir() });
+      ...(req.model.thinking ? ["--thinking", req.model.thinking] : []), "--mode", "json"];
+    const result = await withMessage(args, req.prompt, (args, stdin) => runPiJson({ args, stdin, cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS, piVersion: version,
+      subject: req.model, scenarioId: "(judge)", mode: "red", rep: 0, turn: 0, homeDir: homedir() }));
     const complete = result.code === 0 && result.isComplete && result.trace.final_status === "complete";
     const errDetail = result.providerFailure
       ? `[judge error: provider failure — ${result.providerFailure}]`
@@ -379,10 +411,9 @@ export const piAdapter: HarnessAdapter = {
       "--model",
       req.model.model,
       ...(req.model.thinking ? ["--thinking", req.model.thinking] : []),
-      "-p",
-      req.prompt,
     ];
-    const r = await exec("pi", args, { cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS });
+    const r = await withMessage(args, req.prompt, (args, stdin) =>
+      exec("pi", args, { cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS, ...(stdin === undefined ? {} : { stdin }) }));
     // Surface failures: pi writes provider errors (auth, out-of-credits) to stderr
     // and exits non-zero with empty stdout. Pass them through so grading can report.
     if (r.code !== 0 || (r.stdout.trim().length === 0 && r.stderr.trim())) {

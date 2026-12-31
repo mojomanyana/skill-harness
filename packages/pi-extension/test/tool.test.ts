@@ -166,6 +166,19 @@ describe("skillCheckRunTool", () => {
     expect(result.content[0].text).toMatch(/Task remains open/);
   });
 
+  it("tells every reason why repetitions failed, not only the first two", async () => {
+    const d = mkdtempSync(join(tmpdir(), "sc-tool-reasons-"));
+    mkdirSync(join(d, "sub", "tests"), { recursive: true });
+    writeFileSync(join(d, "sub", "tests", "specification.yaml"),
+      `skill: demo\njudge_persona: a judge.\nship_bar: { total: 1, min_pass: 1 }\nscenarios:\n  - id: A1\n    title: first\n    turns: ["hi"]\n    checklist: ["one"]\n`, "utf8");
+    let n = 0;
+    const adapter = { name: "pi", available: async () => true, run: async () => "USER: hi\nASSISTANT: reply",
+      judge: async () => { const reason = `reason number ${++n}`; return JSON.stringify({ votes: [{ criterion: 1, vote: "FAIL", reason }], verdict: "FAIL", reason }); } } as any;
+    const result = await skillCheckRunTool.execute("reasons", { skill: join(d, "sub"), reps: 5, mode: "green" }, new AbortController().signal,
+      undefined, { cwd: d, model: { provider: "google", id: "gemini-flash-latest" }, __adapter: adapter } as any);
+    for (let i = 1; i <= 5; i++) expect(result.content[0].text).toContain(`reason number ${i}`);
+  });
+
   it("flags an evaluation gap and offers to create one when no specification exists", async () => {
     const empty = mkdtempSync(join(tmpdir(), "sc-tool-gap-"));
     const result = await skillCheckRunTool.execute(

@@ -180,15 +180,21 @@ describe("saved-run evidence fork", () => {
   it("checks size limits before loading oversized evidence into memory", () => {
     const f = fixture(), destination = join(f.root, "copy");
     const fd = openSync(join(f.runDir, "oversized.bin"), "wx");
-    try { ftruncateSync(fd, 64 * 1024 * 1024 + 1); } finally { closeSync(fd); }
-    expect(() => forkSavedRun(f.runDir, destination)).toThrow(/byte limit/);
+    try { ftruncateSync(fd, 512 * 1024 * 1024 + 1); } finally { closeSync(fd); }
+    expect(() => forkSavedRun(f.runDir, destination)).toThrow(/oversized\.bin has 536870913 bytes.*byte limit of 536870912/);
     expect(existsSync(destination)).toBe(false);
   });
 
   it("refuses an excessively deep tree without creating a partial destination", () => {
     const f = fixture(), destination = join(f.root, "copy");
-    mkdirSync(join(f.runDir, ...Array.from({ length: 17 }, () => "d")), { recursive: true });
+    mkdirSync(join(f.runDir, ...Array.from({ length: 65 }, () => "d")), { recursive: true });
     expect(() => forkSavedRun(f.runDir, destination)).toThrow(/depth limit/);
     expect(existsSync(destination)).toBe(false);
   });
+
+  it("copies a run with thousands of entries", () => {
+    const f = fixture(), destination = join(f.root, "copy");
+    for (let n = 0; n < 4_100; n++) mkdirSync(join(f.runDir, `answer${n}`));
+    expect(forkSavedRun(f.runDir, destination)).toBe(destination);
+  }, 30_000);
 });

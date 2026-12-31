@@ -2,22 +2,23 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, read
 import type { Hash } from "node:crypto";
 import { join } from "node:path";
 
-export const FIXTURE_LIMITS = Object.freeze({ entries: 4096, depth: 32, fileBytes: 64 * 1024 * 1024, totalBytes: 256 * 1024 * 1024 });
+/** Large enough for a real project; a home folder or a whole disk chosen by mistake is stopped. */
+export const FIXTURE_LIMITS = Object.freeze({ entries: 100_000, depth: 64, fileBytes: 512 * 1024 * 1024, totalBytes: 2 * 1024 * 1024 * 1024 });
 export class FixtureLimitError extends Error {
-  constructor(message: string) { super(`Selected fixture limit exceeded: ${message}`); this.name = "FixtureLimitError"; }
+  constructor(message: string) { super(`Selected fixture limit exceeded: ${message}. Select a smaller folder`); this.name = "FixtureLimitError"; }
 }
 export interface FixtureFile { path: string; relative: string; size: number }
 
 /** Bounded metadata walk of one explicitly selected tree. Never follows child symlinks. */
-export function fixtureInventory(root: string, skip?: (name: string, relative: string) => boolean): FixtureFile[] {
+export function fixtureInventory(root: string, skip?: (name: string, relative: string) => boolean, limits = FIXTURE_LIMITS): FixtureFile[] {
   const files: FixtureFile[] = [];
   let entries = 0, total = 0;
   const walk = (dir: string, prefix: string, depth: number): void => {
-    if (depth > FIXTURE_LIMITS.depth) throw new FixtureLimitError(`depth exceeds ${FIXTURE_LIMITS.depth}`);
+    if (depth > limits.depth) throw new FixtureLimitError(`depth exceeds ${limits.depth}`);
     const opened = opendirSync(dir);
     try {
       for (let entry = opened.readSync(); entry; entry = opened.readSync()) {
-        if (++entries > FIXTURE_LIMITS.entries) throw new FixtureLimitError(`more than ${FIXTURE_LIMITS.entries} entries`);
+        if (++entries > limits.entries) throw new FixtureLimitError(`more than ${limits.entries} entries`);
         const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
         if (skip?.(entry.name, relative)) continue;
         const path = join(dir, entry.name);
@@ -25,9 +26,9 @@ export function fixtureInventory(root: string, skip?: (name: string, relative: s
         else if (entry.isFile()) {
           const stat = lstatSync(path);
           if (!stat.isFile()) throw new Error(`Selected fixture changed during inventory: ${relative}`);
-          if (stat.size > FIXTURE_LIMITS.fileBytes) throw new FixtureLimitError(`${relative} exceeds ${FIXTURE_LIMITS.fileBytes} bytes`);
+          if (stat.size > limits.fileBytes) throw new FixtureLimitError(`${relative} has ${stat.size} bytes and exceeds ${limits.fileBytes} bytes`);
           total += stat.size;
-          if (total > FIXTURE_LIMITS.totalBytes) throw new FixtureLimitError(`total exceeds ${FIXTURE_LIMITS.totalBytes} bytes`);
+          if (total > limits.totalBytes) throw new FixtureLimitError(`total exceeds ${limits.totalBytes} bytes`);
           files.push({ path, relative, size: stat.size });
         }
       }

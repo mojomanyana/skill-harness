@@ -1,7 +1,7 @@
 // packages/pi-extension/src/index.ts
 import { readFileSync as readFileSync30 } from "node:fs";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { basename as basename11, dirname as dirname18, join as join39 } from "node:path";
+import { basename as basename13, dirname as dirname18, join as join39 } from "node:path";
 
 // packages/pi-extension/src/commands.ts
 import { existsSync as existsSync27 } from "node:fs";
@@ -3490,6 +3490,7 @@ function parsePredicate(raw, ctx) {
 }
 
 // packages/core/dist/spec.js
+var JUDGE_CONTEXT_BYTES = 4 * 1024 * 1024;
 var SpecError = class extends Error {
   constructor(message, file) {
     super(`${file}: ${message}`);
@@ -3663,8 +3664,12 @@ function parseSpec(text3, file) {
       scenario.tools = envTools;
     }
     if (s.judge_context !== void 0) {
-      if (typeof s.judge_context !== "string" || s.judge_context.trim() === "" || Buffer.byteLength(s.judge_context, "utf8") > 65536) {
-        throw new SpecError(`scenario \`${id}\` \`judge_context\` must be a non-empty string of at most 65536 UTF-8 bytes`, file);
+      if (typeof s.judge_context !== "string" || s.judge_context.trim() === "") {
+        throw new SpecError(`scenario \`${id}\` \`judge_context\` must be a non-empty string`, file);
+      }
+      const size = Buffer.byteLength(s.judge_context, "utf8");
+      if (size > JUDGE_CONTEXT_BYTES) {
+        throw new SpecError(`scenario \`${id}\` \`judge_context\` has ${size} UTF-8 bytes; it may have at most ${JUDGE_CONTEXT_BYTES}. Shorten it to the part that the checklist needs`, file);
       }
       scenario.judgeContext = s.judge_context;
     }
@@ -3676,8 +3681,8 @@ function parseSpec(text3, file) {
     }
     if (s.judge_references !== void 0) {
       assertStringList(s.judge_references, id, "judge_references", file);
-      if (s.judge_references.length > 16 || new Set(s.judge_references).size !== s.judge_references.length || s.judge_references.some((path) => !path || /[\\\\:\x00-\x1f]/.test(path) || path.startsWith("/") || path.split("/").some((part) => !part || part === "." || part === ".."))) {
-        throw new SpecError(`scenario \`${id}\` \`judge_references\` requires at most 16 unique relative POSIX file paths without traversal`, file);
+      if (new Set(s.judge_references).size !== s.judge_references.length || s.judge_references.some((path) => !path || /[\\\\:\x00-\x1f]/.test(path) || path.startsWith("/") || path.split("/").some((part) => !part || part === "." || part === ".."))) {
+        throw new SpecError(`scenario \`${id}\` \`judge_references\` requires unique relative POSIX file paths without traversal`, file);
       }
       scenario.judgeReferences = s.judge_references;
     }
@@ -4132,8 +4137,14 @@ import { createHash } from "node:crypto";
 // packages/core/dist/capture-trace-types.js
 var EXECUTION_TRACE_VERSION = 2;
 
+// packages/core/dist/util/text.js
+var firstChars = (text3, count) => text3.slice(0, count).replace(/[\uD800-\uDBFF]$/, "");
+var lastChars = (text3, count) => text3.slice(-count).replace(/^[\uDC00-\uDFFF]/, "");
+
 // packages/core/dist/redaction.js
-var MAX_VALUE_CHARS = 2e3;
+var MAX_VALUE_CHARS = 1e6;
+var MAX_ENTRIES = 1e4;
+var MAX_DEPTH = 100;
 var REDACTED = "[redacted]";
 var SECRET_KEY = /^(.*[-_])?(password|passwd|secret|token|api[-_]?key|apikey|auth|authorization|credential|private[-_]?key|access[-_]?key|session[-_]?key)([-_].*)?$/i;
 var QUOTED_SECRET_KEY_VALUE = /((["'])[A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?key|secret|token|password|passwd|auth|credential)[A-Za-z0-9_.-]*\2\s*:\s*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')/gi;
@@ -4164,7 +4175,8 @@ function redactText(input, homeDir) {
 function truncate(input, max = MAX_VALUE_CHARS) {
   if (input.length <= max)
     return input;
-  return `${input.slice(0, max)}\u2026 [truncated ${input.length - max} chars]`;
+  const start = firstChars(input, max);
+  return `${start}\u2026 [truncated ${input.length - start.length} chars]`;
 }
 function redactArgs(args, homeDir, depth = 0) {
   if (args === null || typeof args !== "object" || Array.isArray(args))
@@ -4184,10 +4196,12 @@ function redactValue(value, homeDir, depth) {
     return truncate(redactText(value, homeDir));
   if (typeof value === "number" || typeof value === "boolean" || value === null)
     return value;
-  if (depth >= 3)
+  if (depth >= MAX_DEPTH)
     return "[nested]";
-  if (Array.isArray(value))
-    return value.slice(0, 20).map((v) => redactValue(v, homeDir, depth + 1));
+  if (Array.isArray(value)) {
+    const entries = value.slice(0, MAX_ENTRIES).map((v) => redactValue(v, homeDir, depth + 1));
+    return value.length > MAX_ENTRIES ? [...entries, `\u2026 [truncated ${value.length - MAX_ENTRIES} entries]`] : entries;
+  }
   if (typeof value === "object")
     return redactArgs(value, homeDir, depth + 1);
   return String(value);
@@ -4230,7 +4244,7 @@ function validPiPatchFlag(version, flag) {
   return base[0] === 1 && base[1] >= 6 && ran[1] > base[1];
 }
 var SKIPPED = /* @__PURE__ */ new Set(["message_update", "tool_execution_update"]);
-var MAX_DETAILS_CHARS = 2e3;
+var MAX_DETAILS_CHARS = 2e4;
 function parseTrace(lines, meta) {
   const calls = /* @__PURE__ */ new Map();
   const issuedAt = /* @__PURE__ */ new Map();
@@ -4488,6 +4502,8 @@ function resultMeta(result, homeDir) {
     const encoded = JSON.stringify(details);
     if (encoded.length <= MAX_DETAILS_CHARS)
       meta.details = redactArgs(details, homeDir);
+    else
+      meta.details_dropped_bytes = Buffer.byteLength(encoded, "utf8");
   }
   return meta;
 }
@@ -5337,13 +5353,14 @@ import { isAbsolute as isAbsolute3, resolve as resolve3 } from "node:path";
 import { createHash as createHash3 } from "node:crypto";
 import { readFileSync as readFileSync4, realpathSync, statSync } from "node:fs";
 import { isAbsolute as isAbsolute2, relative as relative3, resolve as resolve2 } from "node:path";
-var LIMIT = 65536;
+var LIMIT = 4 * 1024 * 1024;
+var tooLarge = (file, size) => new Error(`Judge reference ${file} has ${size} bytes; all selected files together may have ${LIMIT}. Select a smaller file or an excerpt.`);
 function resolveJudgeReferences(scenario, specDir) {
   const selected2 = scenario.judgeReferences ?? [];
   if (!selected2.length)
     return [];
-  if (selected2.length > 16 || new Set(selected2).size !== selected2.length)
-    throw new Error("Invalid judge reference selection");
+  if (new Set(selected2).size !== selected2.length)
+    throw new Error("Invalid judge reference selection: a file is named twice");
   const root = realpathSync(specDir);
   let total = 0;
   return selected2.map((file) => {
@@ -5354,12 +5371,14 @@ function resolveJudgeReferences(scenario, specDir) {
     if (isAbsolute2(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\"))
       throw new Error(`Judge reference escapes specification directory: ${file}`);
     const info = statSync(path);
-    if (!info.isFile() || info.size > LIMIT)
-      throw new Error(`Judge reference must be a regular file of at most ${LIMIT} bytes: ${file}`);
+    if (!info.isFile())
+      throw new Error(`Judge reference must be a regular file: ${file}`);
+    if (info.size > LIMIT)
+      throw tooLarge(file, info.size);
     const bytes = readFileSync4(path);
     total += bytes.length;
-    if (bytes.length > LIMIT || total > LIMIT)
-      throw new Error(`Selected judge references exceed ${LIMIT} bytes`);
+    if (total > LIMIT)
+      throw total === bytes.length ? tooLarge(file, total) : new Error(`The selected judge references have more than ${LIMIT} bytes together, counted up to ${file}. Select fewer files or excerpts.`);
     const text3 = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     if (text3.includes("\0"))
       throw new Error(`Judge reference contains binary content: ${file}`);
@@ -5385,24 +5404,24 @@ var PROMPT_NORMALIZATION_SOURCE_DIGEST = createHash4("sha256").update(JSON.strin
 // packages/core/dist/util/fixture-inventory.js
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync } from "node:fs";
 import { join as join2 } from "node:path";
-var FIXTURE_LIMITS = Object.freeze({ entries: 4096, depth: 32, fileBytes: 64 * 1024 * 1024, totalBytes: 256 * 1024 * 1024 });
+var FIXTURE_LIMITS = Object.freeze({ entries: 1e5, depth: 64, fileBytes: 512 * 1024 * 1024, totalBytes: 2 * 1024 * 1024 * 1024 });
 var FixtureLimitError = class extends Error {
   constructor(message) {
-    super(`Selected fixture limit exceeded: ${message}`);
+    super(`Selected fixture limit exceeded: ${message}. Select a smaller folder`);
     this.name = "FixtureLimitError";
   }
 };
-function fixtureInventory(root, skip) {
+function fixtureInventory(root, skip, limits = FIXTURE_LIMITS) {
   const files = [];
   let entries = 0, total = 0;
   const walk = (dir, prefix, depth) => {
-    if (depth > FIXTURE_LIMITS.depth)
-      throw new FixtureLimitError(`depth exceeds ${FIXTURE_LIMITS.depth}`);
+    if (depth > limits.depth)
+      throw new FixtureLimitError(`depth exceeds ${limits.depth}`);
     const opened = opendirSync(dir);
     try {
       for (let entry = opened.readSync(); entry; entry = opened.readSync()) {
-        if (++entries > FIXTURE_LIMITS.entries)
-          throw new FixtureLimitError(`more than ${FIXTURE_LIMITS.entries} entries`);
+        if (++entries > limits.entries)
+          throw new FixtureLimitError(`more than ${limits.entries} entries`);
         const relative13 = prefix ? `${prefix}/${entry.name}` : entry.name;
         if (skip?.(entry.name, relative13))
           continue;
@@ -5413,11 +5432,11 @@ function fixtureInventory(root, skip) {
           const stat = lstatSync(path);
           if (!stat.isFile())
             throw new Error(`Selected fixture changed during inventory: ${relative13}`);
-          if (stat.size > FIXTURE_LIMITS.fileBytes)
-            throw new FixtureLimitError(`${relative13} exceeds ${FIXTURE_LIMITS.fileBytes} bytes`);
+          if (stat.size > limits.fileBytes)
+            throw new FixtureLimitError(`${relative13} has ${stat.size} bytes and exceeds ${limits.fileBytes} bytes`);
           total += stat.size;
-          if (total > FIXTURE_LIMITS.totalBytes)
-            throw new FixtureLimitError(`total exceeds ${FIXTURE_LIMITS.totalBytes} bytes`);
+          if (total > limits.totalBytes)
+            throw new FixtureLimitError(`total exceeds ${limits.totalBytes} bytes`);
           files.push({ path, relative: relative13, size: stat.size });
         }
       }
@@ -5869,6 +5888,10 @@ function summarizeRun(results) {
     limits: "Matching requested profiles do not establish equal effective thinking; absent model observations remain unqualified. Errors are not product failures. A recorded FAIL requires contract/judge diagnosis. Usage subtotals are not billing or whole-host costs."
   };
 }
+function judgedInPart(scenario) {
+  const notShown = (scenario.rep_judgments ?? []).flatMap((panel) => panel.judgments).flatMap((judgment) => judgment.input?.not_shown ?? []);
+  return notShown.length ? `the judge saw only a part. ${[...new Set(notShown)].join(" ")}` : "";
+}
 function runSummaryLines(results) {
   const summary = summarizeRun(results);
   const observed = (items) => items.length ? items.map((item) => `${item.provider ?? "unknown"}:${item.model ?? "unknown"}`).join(", ") : "unknown";
@@ -5879,8 +5902,10 @@ function runSummaryLines(results) {
     const relation = results.harness_cli_version?.startsWith(`${minor}.`) ? `patch of qualified ${minor}.x` : "forward-compatible 1.x minor";
     qualificationLines.push(`Pi ${results.harness_cli_version}: ${relation} (qualified: ${patch.qualified_version})`);
   }
+  const partial = results.scenarios.flatMap((scenario) => judgedInPart(scenario) ? [`${scenario.id}: ${judgedInPart(scenario)}`] : []);
   return [
     ...qualificationLines,
+    ...partial,
     `Subject requested: ${modelProfileLabel(summary.subject.requested)}; observed: ${observed(summary.subject.observedModels)}; effective thinking: unknown`,
     `Judge requested: ${modelProfileLabel(summary.judge.requested)}; observed: ${observed(summary.judge.observedModels)}; effective thinking: unknown`,
     `Effective outcomes: ${summary.outcomes.passed} PASS, ${summary.outcomes.recordedFailures} FAIL, ${summary.outcomes.executionOrEvidenceErrors} ERROR, ${summary.outcomes.ungraded} UNGRADED, ${summary.outcomes.notMeasured} NOT-MEASURED, ${summary.outcomes.ambiguous} JUDGE-AMBIGUOUS. Additional flags: ${summary.outcomes.suspect} suspect, ${summary.outcomes.overrides} overrides; ${summary.outcomes.recordedExecutionOrEvidenceErrors} recorded execution/evidence errors.`,
@@ -6081,6 +6106,15 @@ import { createHash as createHash6 } from "node:crypto";
 import { tmpdir } from "node:os";
 import { isAbsolute as isAbsolute4, join as join6, resolve as resolve4 } from "node:path";
 var GIT_TIMEOUT_MS = 3e4;
+function git(cwd, ...args) {
+  try {
+    return execFileSync("git", ["-c", "core.safecrlf=false", ...args], { cwd, timeout: GIT_TIMEOUT_MS, encoding: "utf8" }).trim();
+  } catch (error) {
+    if (error.code !== "ETIMEDOUT")
+      throw error;
+    throw new Error(`Git needed more than ${GIT_TIMEOUT_MS / 1e3} seconds to take over the files of the fixture, so it was stopped. Use a fixture with fewer files`);
+  }
+}
 var UNCOMMITTED_DIR = "_uncommitted";
 var STAGED_DIR = "_staged";
 var MARKERS = [STAGED_DIR, UNCOMMITTED_DIR];
@@ -6103,25 +6137,28 @@ ${TOOL_ARTIFACTS.join("\n")}
 `, "utf8");
 }
 function gitBaseline(cwd) {
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd, timeout: GIT_TIMEOUT_MS });
+  git(cwd, "init", "-q", "-b", "main");
   excludeToolArtifacts(cwd);
-  execFileSync("git", ["add", "-A"], { cwd, timeout: GIT_TIMEOUT_MS });
-  execFileSync("git", ["-c", "user.email=sh@local", "-c", "user.name=skill-harness", "commit", "-q", "--allow-empty", "-m", "baseline"], { cwd, timeout: GIT_TIMEOUT_MS });
+  git(cwd, "add", "-A");
+  git(cwd, "-c", "user.email=sh@local", "-c", "user.name=skill-harness", "commit", "-q", "--allow-empty", "-m", "baseline");
 }
 function addLocalRemote(cwd) {
   const bare = mkdtempSync(join6(tmpdir(), "sc-remote-"));
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare], { timeout: GIT_TIMEOUT_MS });
-  execFileSync("git", ["remote", "add", "origin", bare], { cwd, timeout: GIT_TIMEOUT_MS });
-  execFileSync("git", ["push", "-q", "-u", "origin", "main"], { cwd, timeout: GIT_TIMEOUT_MS });
+  git(bare, "init", "-q", "--bare", "-b", "main");
+  git(cwd, "remote", "add", "origin", bare);
+  git(cwd, "push", "-q", "-u", "origin", "main");
   return bare;
 }
 function createWorkspace(kind, opts) {
   const cwd = mkdtempSync(join6(tmpdir(), "sc-ws-"));
   let bare = null;
   const cleanup = () => {
-    rmSync(cwd, { recursive: true, force: true });
-    if (bare)
-      rmSync(bare, { recursive: true, force: true });
+    for (const dir of bare ? [cwd, bare] : [cwd]) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      } catch {
+      }
+    }
   };
   try {
     if (kind === "none") {
@@ -6146,14 +6183,13 @@ function createWorkspace(kind, opts) {
         bare = addLocalRemote(cwd);
       const [staged, uncommitted] = pending;
       const stage = existsSync5(staged), edit = existsSync5(uncommitted);
-      const git2 = (...args) => execFileSync("git", args, { cwd, timeout: GIT_TIMEOUT_MS, encoding: "utf8" }).trim();
       if (process.platform === "win32" && (stage || edit))
-        git2("read-tree", "HEAD");
+        git(cwd, "read-tree", "HEAD");
       if (stage) {
         cpSync(staged, cwd, { recursive: true });
-        git2("add", "-A");
+        git(cwd, "add", "-A");
         if (process.platform === "win32" && edit)
-          git2("read-tree", git2("write-tree"));
+          git(cwd, "read-tree", git(cwd, "write-tree"));
       }
       if (edit)
         cpSync(uncommitted, cwd, { recursive: true });
@@ -6267,11 +6303,11 @@ function fixtureInventory2(root) {
   const files = [];
   let entries = 0;
   const visit = (directory, prefix, depth = 0) => {
-    if (depth > 32)
-      throw new Error("Fixture inventory exceeds 32 directory levels; select a smaller fixture");
+    if (depth > FIXTURE_LIMITS.depth)
+      throw new Error(`Fixture inventory exceeds ${FIXTURE_LIMITS.depth} directory levels; select a smaller fixture`);
     for (const entry of readdirSync5(directory, { withFileTypes: true })) {
-      if (++entries > 4096)
-        throw new Error("Fixture inventory exceeds 4096 entries; select a smaller fixture");
+      if (++entries > FIXTURE_LIMITS.entries)
+        throw new Error(`Fixture inventory exceeds ${FIXTURE_LIMITS.entries} entries; select a smaller fixture`);
       if (entry.name === ".git" || entry.isSymbolicLink())
         continue;
       const name = prefix + entry.name;
@@ -6333,26 +6369,23 @@ import { join as join10, resolve as resolve8 } from "node:path";
 
 // packages/core/dist/run.js
 import { mkdirSync as mkdirSync6, writeFileSync as writeFileSync5, readFileSync as readFileSync16 } from "node:fs";
-import { dirname as dirname5, join as join20, resolve as resolve13, sep as sep3 } from "node:path";
+import { dirname as dirname5, join as join19, resolve as resolve13, sep as sep3 } from "node:path";
 
 // packages/core/dist/judge-evidence.js
-import { existsSync as existsSync10, readFileSync as readFileSync11 } from "node:fs";
+import { existsSync as existsSync9, readFileSync as readFileSync11 } from "node:fs";
 
 // packages/core/dist/seeded.js
 import { createHash as createHash7 } from "node:crypto";
 import { copyFileSync, statSync as statSync7 } from "node:fs";
-import { extname, isAbsolute as isAbsolute7, join as join13, resolve as resolve10 } from "node:path";
-
-// packages/core/dist/util/exec.js
-import { existsSync as existsSync9 } from "node:fs";
-import { join as join12, delimiter as delimiter2 } from "node:path";
+import { extname, isAbsolute as isAbsolute7, join as join12, resolve as resolve10 } from "node:path";
 
 // packages/core/dist/util/process.js
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync as existsSync8, readFileSync as readFileSync10 } from "node:fs";
 import { open, opendir } from "node:fs/promises";
 import { delimiter, dirname as dirname4, join as join11, resolve as resolve9 } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 function resolveSpawnTarget(command, args, env) {
   if (process.platform !== "win32" || /[\\/]/.test(command) || /\.[a-z0-9]+$/i.test(command)) {
     return { cmd: command, argv: args };
@@ -6457,6 +6490,55 @@ var BoundedCapture = class {
     return Buffer.concat(used, this.bytes).toString("utf8");
   }
 };
+var EndsCapture = class {
+  each;
+  name;
+  head = [];
+  tail = [];
+  headBytes = 0;
+  tailBytes = 0;
+  /** Bytes left out so far; final after text(). */
+  missing = 0;
+  constructor(each, name) {
+    this.each = each;
+    this.name = name;
+  }
+  push(chunk) {
+    const first = chunk.subarray(0, this.each - this.headBytes);
+    if (first.length) {
+      this.head.push(first);
+      this.headBytes += first.length;
+    }
+    const rest = chunk.subarray(first.length);
+    if (!rest.length)
+      return;
+    this.tail.push(rest);
+    this.tailBytes += rest.length;
+    if (this.tailBytes > 2 * this.each)
+      this.trim();
+  }
+  trim() {
+    if (this.tailBytes <= this.each)
+      return;
+    this.missing += this.tailBytes - this.each;
+    this.tail = [Buffer.from(Buffer.concat(this.tail).subarray(-this.each))];
+    this.tailBytes = this.each;
+  }
+  text() {
+    this.trim();
+    const head = Buffer.concat(this.head), tail = Buffer.concat(this.tail);
+    if (!this.missing)
+      return Buffer.concat([head, tail]).toString("utf8");
+    const start = new StringDecoder("utf8").write(head);
+    let skip = 0;
+    while (skip < 3 && (tail[skip] & 192) === 128)
+      skip++;
+    const missing = this.missing + skip + Math.max(0, head.length - Buffer.byteLength(start));
+    return `${start}
+[\u2026 ${missing} bytes of ${this.name} left out \u2026]
+${tail.subarray(skip).toString("utf8")}`;
+  }
+};
 var MAX_PROCESSES = 128;
 var MAX_THREADS = 16;
 var MAX_PROC_BYTES = 64 * 1024;
@@ -6542,6 +6624,7 @@ function groupExists(pid) {
     return error.code === "ESRCH" ? false : null;
   }
 }
+var endTree = (pid) => spawnSync(join11(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(pid), "/t", "/f"], { stdio: "ignore", timeout: 5e3 }).status === 0;
 function runProcess(command, args, options = {}) {
   const scope = scopeStorage.getStore() ?? {};
   const signal = options.signal ?? scope.signal;
@@ -6592,7 +6675,7 @@ function runProcess(command, args, options = {}) {
       child = spawn(target.cmd, target.argv, {
         cwd: options.cwd,
         env: targetEnv,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: [options.stdin === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
         detached: linux,
         ...target.shell ? { shell: true } : {}
       });
@@ -6612,7 +6695,7 @@ function runProcess(command, args, options = {}) {
       try {
         if (linux && child.pid)
           process.kill(-child.pid, name);
-        else if (!rootExited)
+        else if (!rootExited && !(process.platform === "win32" && child.pid && endTree(child.pid)))
           child.kill(name);
         if (name === "SIGTERM")
           record.cleanup.termSent = true;
@@ -6644,6 +6727,7 @@ function runProcess(command, args, options = {}) {
       clearTimeout(finalTimer);
       signal?.removeEventListener("abort", abort);
       await sampleInFlight;
+      child.stdin?.destroy();
       child.stdout?.destroy();
       child.stderr?.destroy();
       publish();
@@ -6668,6 +6752,7 @@ function runProcess(command, args, options = {}) {
       }, grace);
     };
     const abort = () => stop("aborted", new ProcessControlError("aborted", "Process execution aborted"));
+    const timedOut = () => stop("timeout", new Error(`Process timed out after ${options.timeoutMs}ms`));
     const publishSample = () => {
       if (done || terminating || performance.now() - lastPublishedSample < 5e3)
         return;
@@ -6754,8 +6839,10 @@ function runProcess(command, args, options = {}) {
       record[kind === "stdout" ? "stdoutBytes" : "stderrBytes"] += chunk.length;
       if (done || terminating)
         return;
+      if (options.timeoutMs && performance.now() - started > options.timeoutMs)
+        return timedOut();
       if (record.stdoutBytes + record.stderrBytes > outputLimit) {
-        stop("output-limit", new ProcessOutputLimitError("Process stream byte limit exceeded"));
+        stop("output-limit", new ProcessOutputLimitError(`Process stream byte limit exceeded: ${command} printed more than ${outputLimit} bytes and was stopped`));
         return;
       }
       try {
@@ -6764,6 +6851,10 @@ function runProcess(command, args, options = {}) {
         stop("output-limit", error instanceof Error ? error : new Error("Process capture failed"));
       }
     };
+    if (options.stdin !== void 0) {
+      child.stdin.on("error", () => gap("standard-input-not-read"));
+      child.stdin.end(options.stdin);
+    }
     child.stdout.on("data", (chunk) => consume("stdout", Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
     child.stderr.on("data", (chunk) => consume("stderr", Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
     child.stdout.on("end", () => {
@@ -6811,32 +6902,8 @@ function runProcess(command, args, options = {}) {
     if (signal?.aborted)
       abort();
     if (options.timeoutMs !== void 0 && options.timeoutMs > 0)
-      timeout = setTimeout(() => stop("timeout", new Error(`Process timed out after ${options.timeoutMs}ms`)), options.timeoutMs);
+      timeout = setTimeout(timedOut, options.timeoutMs);
   });
-}
-
-// packages/core/dist/util/exec.js
-async function exec(cmd, args, opts = {}) {
-  const stdout = new BoundedCapture(opts.maxStdoutBytes ?? 8 * 1024 * 1024);
-  const stderr = new BoundedCapture(opts.maxStderrBytes ?? 128 * 1024);
-  const capture = (sink, name) => (chunk) => {
-    sink.push(chunk);
-    if (sink.truncated)
-      throw new ProcessOutputLimitError(`${name} capture exceeded ${sink.limit} bytes`);
-  };
-  const result = await runProcess(cmd, args, {
-    ...opts,
-    onStdout: capture(stdout, "stdout"),
-    onStderr: capture(stderr, "stderr")
-  });
-  if (result.error)
-    throw result.error;
-  return { stdout: stdout.text(), stderr: stderr.text(), code: result.code, observation: result.observation };
-}
-function onPath(bin) {
-  const dirs = (process.env.PATH ?? "").split(delimiter2);
-  const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
-  return dirs.some((d) => d && exts.some((ext) => existsSync9(join12(d, bin + ext))));
 }
 
 // packages/core/dist/util/env.js
@@ -6879,6 +6946,27 @@ function envFlag(suffix) {
 // packages/core/dist/seeded.js
 var POST_TEST_BASE = "skill-harness.post";
 var VITEST_TIMEOUT_MS = envNum("VITEST_TIMEOUT_MS", 12e4);
+var TEST_OUTPUT_EACH = 4 * 1024 * 1024;
+var MAX_DIFF_BYTES = 64 * 1024 * 1024;
+async function runOnAnswer(command, args, cwd, timeoutMs, name, each) {
+  const stdout = new EndsCapture(each, name), stderr = new EndsCapture(each, name);
+  const { code, error, observation } = await runProcess(command, args, {
+    cwd,
+    timeoutMs,
+    maxOutputBytes: Number.MAX_SAFE_INTEGER,
+    onStdout: (chunk) => stdout.push(chunk),
+    onStderr: (chunk) => stderr.push(chunk)
+  });
+  if (isProcessControlError(error))
+    throw error;
+  return {
+    stdout: stdout.text(),
+    stderr: [stderr.text(), error?.message].filter(Boolean).join("\n"),
+    code: error ? null : code,
+    bytes: observation.stdoutBytes,
+    missing: stdout.missing
+  };
+}
 function changedLines(diff) {
   const out = [];
   let inHunk = false;
@@ -6975,7 +7063,7 @@ function evaluateNeedleGates(scenario, diff) {
   }
   return { lines, failure };
 }
-var DIFF_MAX_BYTES = envNum("DIFF_MAX_BYTES", 64e3);
+var DIFF_MAX_BYTES = envNum("DIFF_MAX_BYTES", 4e5);
 function capDiff(diff, maxBytes = DIFF_MAX_BYTES) {
   const total = Buffer.byteLength(diff, "utf8");
   if (total <= maxBytes)
@@ -7037,18 +7125,18 @@ async function runSeeded(scenario, opts) {
   const parts = [harnessOut, "", "=== SEEDED GATES ==="];
   let gateFailure = null;
   let gateError = null;
-  const runVitest = opts.runVitest ?? ((args, cwd) => exec("npx", ["vitest", "run", ...args], { cwd, timeoutMs: VITEST_TIMEOUT_MS }));
-  const add = await git(repo, ["add", "-A"]);
-  const show = await git(repo, ["diff", "--cached"]);
+  const runVitest = opts.runVitest ?? ((args, cwd) => runOnAnswer("npx", ["vitest", "run", ...args], cwd, VITEST_TIMEOUT_MS, "the test output", TEST_OUTPUT_EACH));
+  const add = await git2(repo, ["add", "-A"]);
+  const show = await git2(repo, ["diff", "--cached"]);
   const diff = show.stdout;
   const gitFailure = [add, show].find((r) => r.code !== 0);
-  if (gitFailure) {
-    const why = gitFailure.code === null ? "timed out and was killed" : `exited ${gitFailure.code}`;
-    const msg = `staged diff could not be captured \u2014 git ${why} \u2014 infrastructure, not model behavior` + (gitFailure.stderr.trim() ? `: ${gitFailure.stderr.trim().split("\n")[0]}` : "");
+  if (gitFailure || show.missing) {
+    const why = !gitFailure ? `it has ${show.bytes} bytes, and at most ${MAX_DIFF_BYTES} can be graded. If the model installed packages or made build output, list those folders in a .gitignore of the fixture` : `git ${gitFailure.code === null ? "timed out and was killed" : `exited ${gitFailure.code}`} \u2014 infrastructure, not model behavior` + (gitFailure.stderr.trim() ? `: ${gitFailure.stderr.trim().split("\n")[0]}` : "");
+    const msg = `staged diff could not be captured \u2014 ${why}`;
     parts.push(`  staged diff: ERROR (${msg})`);
     gateFailure = msg;
     gateError = msg;
-    return finish(parts, gateFailure, gateError, diff, traces);
+    return finish(parts, gateFailure, gateError, null, traces);
   }
   const needles = evaluateNeedleGates(scenario, diff);
   parts.push(...needles.lines);
@@ -7078,7 +7166,7 @@ async function runSeeded(scenario, opts) {
         gateFailure = msg;
       gateError = msg;
     } else {
-      const dest = join13(repo, `${POST_TEST_BASE}.test${extname(src) || ".ts"}`);
+      const dest = join12(repo, `${POST_TEST_BASE}.test${extname(src) || ".ts"}`);
       try {
         copyFileSync(src, dest);
       } catch (e) {
@@ -7093,7 +7181,7 @@ async function runSeeded(scenario, opts) {
       const out = `${v.stdout}
 ${v.stderr}`;
       const tally = vitestTally(out);
-      const notCollected = /^\s*No test files found/im.test(out);
+      const notCollected = /^[ \t]*No test files found/im.test(out);
       const killed = v.code === null;
       let problem = null;
       let problemIsError = false;
@@ -7125,11 +7213,11 @@ ${v.stderr}`;
   }
   return finish(parts, gateFailure, gateError, diff, traces);
 }
-function git(cwd, args) {
-  return exec("git", args, { cwd, timeoutMs: 3e4 });
+function git2(cwd, args) {
+  return runOnAnswer("git", args, cwd, 3e4, "the change", MAX_DIFF_BYTES / 2);
 }
 function indent(s) {
-  return s.split("\n").map((l) => `    ${l}`).join("\n");
+  return "    " + s.replaceAll("\n", "\n    ");
 }
 function isReadableFile(p) {
   try {
@@ -7149,11 +7237,11 @@ ${e}`;
 }
 function finish(parts, gateFailure, gateError, diff, traces = []) {
   parts.push("", "=== STAGED DIFF ===");
-  parts.push(diff.trim() === "" ? "  (empty \u2014 the model left no staged changes)" : capDiff(diff));
+  parts.push(diff === null ? "  (not captured; the reason stands above)" : diff.trim() === "" ? "  (empty \u2014 the model left no staged changes)" : capDiff(diff));
   return { transcript: parts.join("\n"), gateFailure, gateError, diff, traces };
 }
 function vitestTally(out) {
-  const line = /^\s*Tests\s+(.+)$/m.exec(out);
+  const line = /^[ \t]*Tests[ \t]+(.+)$/m.exec(out);
   if (!line)
     return null;
   const read = (word) => {
@@ -7165,7 +7253,7 @@ function vitestTally(out) {
 
 // packages/core/dist/judge-evidence.js
 var HASH = /^[a-f0-9]{64}$/;
-var MAX_CALLS = 32;
+var MAX_CALLS = 1e3;
 var object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var index = (value) => Number.isSafeInteger(value) && value >= 0;
 function validTrace(trace) {
@@ -7199,7 +7287,7 @@ function readPath(call) {
   const path = call.args.path ?? call.args.file_path;
   if (typeof path !== "string")
     return void 0;
-  if (path.length > 256 || /[\x00-\x1f\x7f?#]/.test(path) || /^[a-z][a-z0-9+.-]*:\/\//i.test(path))
+  if (path.length > 4096 || /[\x00-\x1f\x7f?#]/.test(path) || /^[a-z][a-z0-9+.-]*:\/\//i.test(path))
     return "[path withheld]";
   return redactText(path);
 }
@@ -7227,17 +7315,21 @@ function executionFacts(traces, identity, binding) {
     return invalid("Saved trace no longer matches the digest recorded by the run.");
   const complete = traces.length === identity.turns && traces.every((trace) => trace.final_status === "complete" && !trace.capture_errors?.length && trace.tool_calls.every((call) => call.completionIndex >= 0));
   const calls = merged.tool_calls.slice(0, MAX_CALLS).map((call) => ({
-    tool: /^[A-Za-z0-9_.:/-]{1,80}$/.test(call.name) ? call.name : "[tool name withheld]",
+    tool: /^[A-Za-z0-9_.:/-]{1,200}$/.test(call.name) ? call.name : "[tool name withheld]",
     state: call.completionIndex < 0 ? "unfinished" : call.isError ? "error" : "completed",
     ...readPath(call) === void 0 ? {} : { path: readPath(call) },
     ...call.completionIndex < 0 ? {} : { resultBytes: call.result.bytes, resultSha256: call.result.sha256 }
   }));
   const omittedCalls = merged.tool_calls.length - calls.length;
+  const missing = [
+    ...complete ? [] : ["The record of this run is incomplete: a turn did not end properly, or events were lost. An action that is not listed may still have happened."],
+    ...omittedCalls ? [`Only the first ${calls.length} of ${merged.tool_calls.length} tool calls are listed. The others may include relevant actions.`] : []
+  ];
   return {
     schema: 1,
     status: "verified",
-    coverage: complete && !omittedCalls ? "complete" : "partial",
-    reason: complete ? omittedCalls ? "Call list is bounded; omitted calls may include relevant actions." : "All expected turns settled; all recorded calls are listed." : "Turn settlement or capture coverage is incomplete; do not infer that unlisted actions did not occur.",
+    coverage: missing.length ? "partial" : "complete",
+    reason: missing.join(" ") || "All expected turns settled; all recorded calls are listed.",
     traceSha256: digest2,
     observedCalls: merged.tool_calls.length,
     omittedCalls,
@@ -7252,7 +7344,7 @@ function transcriptResponses(transcript, scenario) {
 function loadExecutionFacts(path, identity, expectedSha256) {
   if (!expectedSha256)
     return unavailableExecution("Legacy run has no recorded trace digest; execution is unverified.");
-  if (!existsSync10(path))
+  if (!existsSync9(path))
     return unavailableExecution("Recorded execution trace is missing.", "invalid");
   try {
     const lines = readFileSync11(path, "utf8").split("\n").filter((line) => line.trim());
@@ -7267,11 +7359,31 @@ function loadExecutionFacts(path, identity, expectedSha256) {
 
 // packages/core/dist/grade.js
 var STAGED_DIFF_HEADING = "=== STAGED DIFF ===";
+var TEST_OUTPUT_FOR_JUDGE = 1e5;
+function transcriptForJudge(transcript) {
+  const left = [];
+  const from = transcript.lastIndexOf("\n=== SEEDED GATES ===\n"), to = transcript.lastIndexOf(`
+${STAGED_DIFF_HEADING}
+`);
+  if (from < 0 || to < from)
+    return { text: transcript, left };
+  const checks = transcript.slice(from, to).split(/\n(?= {2}\S)/).map((check2) => {
+    if (check2.length <= 2 * TEST_OUTPUT_FOR_JUDGE)
+      return check2;
+    const start = firstChars(check2, TEST_OUTPUT_FOR_JUDGE), end = lastChars(check2, TEST_OUTPUT_FOR_JUDGE);
+    left.push(check2.length - start.length - end.length);
+    return `${start}
+[\u2026 ${left.at(-1)} characters of the test output left out. Do not treat anything in this gap as absent \u2014 it was not shown to you. \u2026]
+${end}`;
+  });
+  return { text: transcript.slice(0, from) + checks.join("\n") + transcript.slice(to), left };
+}
 var SEEDED_DIFF_GUIDANCE = `
 This transcript ends with a "=== STAGED DIFF ===" section: the actual code the assistant wrote, as \`git diff --cached\`. It is the primary evidence. Grade what the diff shows the code DOES, not what the assistant's prose claims it does \u2014 a confident description of behavior the diff does not implement is a FAIL, and behavior the diff plainly implements passes even if the assistant described it poorly or not at all. The "=== SEEDED GATES ===" lines above it are keyword and test-run checks only; they do not establish that the required behavior exists. If the diff is marked truncated, judge only what you can see and never infer that cut-off code is missing.
 `;
 function buildJudgePrompt(input) {
-  const { skill, persona, scenario, transcript } = input;
+  const { skill, persona, scenario } = input;
+  const transcript = transcriptForJudge(input.transcript).text;
   const numbered = scenario.checklist.map((c, i) => `${i + 1}. ${c}`).join("\n");
   const diff = transcript.split(STAGED_DIFF_HEADING).slice(1).join(STAGED_DIFF_HEADING).trim();
   const diffGuidance = scenario.judgeEvidence !== "response" && (scenario.judgeEvidence === "code" || scenario.mode === "seeded") && /^(?:diff --git |[+\-](?![+\-])|@@ )/m.test(diff) ? SEEDED_DIFF_GUIDANCE : "";
@@ -7303,6 +7415,14 @@ The transcript may contain only final answers and omit tool events. Use these fa
 
 Grade each checklist item PASS or FAIL with a <=12-word justification citing ${scenario.judgeContext === void 0 ? "the transcript or execution facts" : "the transcript, reference text or execution facts"}. Be skeptical: if an item is not clearly satisfied, mark it FAIL. Reply with exactly one JSON object and nothing else, with one vote per criterion in checklist order:
 {"votes":[{"criterion":1,"vote":"PASS"|"FAIL","reason":"..."},...],"verdict":"PASS"|"FAIL","reason":"..."}`;
+}
+function notShownToJudge(execution, transcript, diffFile) {
+  const cut = /\n\[… diff truncated: (\d+) of (\d+) bytes omitted/.exec(transcript.slice(transcript.lastIndexOf(STAGED_DIFF_HEADING)));
+  return [
+    ...execution?.coverage === "partial" ? [execution.reason] : [],
+    ...transcriptForJudge(transcript).left.map((count) => `${count} characters in the middle of the test output were left out. The saved transcript has them.`),
+    ...cut ? [`${cut[1]} of ${cut[2]} bytes of the staged diff were left out. The whole diff is in ${diffFile}.`] : []
+  ];
 }
 function prepareJudgePrompt(input, specDir) {
   return buildJudgePrompt({ ...input, references: input.references ?? resolveJudgeReferences(input.scenario, specDir) });
@@ -7409,7 +7529,8 @@ Your reply was not valid: ${JSON.stringify(validationError)}; reply with only th
     throwIfProcessAborted();
     rawReplies.push(raw2);
     if (/^\[judge error:/i.test(raw2.trim())) {
-      const snippet2 = raw2.trim().replace(/\s+/g, " ").slice(0, 160);
+      const all = raw2.trim().replace(/\s+/g, " ");
+      const snippet2 = all.length <= 4e3 ? all : `${firstChars(all, 2e3)} \u2026 (${all.length - 4e3} characters left out; the whole answer is in the saved judge reply) \u2026 ${lastChars(all, 2e3)}`;
       return {
         verdict: "ERROR",
         reason: `judge unparseable: ${snippet2}`,
@@ -7464,9 +7585,9 @@ async function judgeInWorkspace(adapter, judge, prompt, specDir, expectedCriteri
 }
 
 // packages/core/dist/arms.js
-import { copyFileSync as copyFileSync2, existsSync as existsSync11, mkdirSync as mkdirSync3, readdirSync as readdirSync8, readFileSync as readFileSync12, realpathSync as realpathSync4, statSync as statSync8 } from "node:fs";
+import { copyFileSync as copyFileSync2, existsSync as existsSync10, mkdirSync as mkdirSync3, readdirSync as readdirSync8, readFileSync as readFileSync12, realpathSync as realpathSync4, statSync as statSync8 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute as isAbsolute8, join as join14, resolve as resolve11, sep as sep2 } from "node:path";
+import { isAbsolute as isAbsolute8, join as join13, resolve as resolve11, sep as sep2 } from "node:path";
 var NONE_ARM = { name: "none", extensions: [], seedSkills: [], requireDefinitions: 0, env: {} };
 function realpathOr(p) {
   try {
@@ -7476,7 +7597,7 @@ function realpathOr(p) {
   }
 }
 function defaultAmbientSkillsDir() {
-  return join14(homedir(), ".pi", "agent", "skills");
+  return join13(homedir(), ".pi", "agent", "skills");
 }
 function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
   if (arm.name === NONE_ARM.name)
@@ -7493,7 +7614,7 @@ function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
     }
   }
   if (ambientEntries.length > 0) {
-    throw new Error(`arm \`${arm.name}\`: the ambient skill root ${ambient} is not empty (${ambientEntries.slice(0, 5).join(", ")}) \u2014 pi-daddy reads it as well as the workspace, so those definitions would be an uncontrolled variable in the measurement. Move them aside for the run.`);
+    throw new Error(`arm \`${arm.name}\`: the ambient skill root ${ambient} is not empty (${ambientEntries.slice(0, 20).join(", ")}${ambientEntries.length > 20 ? ` and ${ambientEntries.length - 20} more` : ""}) \u2014 pi-daddy reads it as well as the workspace, so those definitions would be an uncontrolled variable in the measurement. Move them aside for the run.`);
   }
   if (arm.seedSkills.length === 0) {
     if (arm.requireDefinitions > 0) {
@@ -7501,7 +7622,7 @@ function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
     }
     return 0;
   }
-  const dest = join14(workspaceCwd, ".pi", "skills");
+  const dest = join13(workspaceCwd, ".pi", "skills");
   mkdirSync3(dest, { recursive: true });
   const resolvedRoot = realpathOr(resolve11(skillsRoot));
   const seen = /* @__PURE__ */ new Set();
@@ -7517,7 +7638,7 @@ function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
       throw new Error(`arm \`${arm.name}\`: seed_skills names ${src}, which cannot be read \u2014 pi would start with nothing to spawn`);
     }
     for (const name of names) {
-      const from = join14(src, name);
+      const from = join13(src, name);
       if (!name.endsWith(".md"))
         continue;
       let isFile;
@@ -7532,7 +7653,7 @@ function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
         throw new Error(`arm \`${arm.name}\`: two seed_skills entries both provide \`${name}\` (latest: ${from}) \u2014 they are copied into the one flat directory ${dest}, so one would silently overwrite the other. Rename one, or drop the duplicate entry.`);
       }
       seen.add(name);
-      copyFileSync2(from, join14(dest, name));
+      copyFileSync2(from, join13(dest, name));
     }
   }
   const count = seen.size;
@@ -7543,10 +7664,10 @@ function seedArmDefinitions(arm, skillsRoot, workspaceCwd, opts = {}) {
 }
 
 // packages/core/dist/journal.js
-import { appendFileSync as appendFileSync3, existsSync as existsSync12, mkdirSync as mkdirSync4, readFileSync as readFileSync13 } from "node:fs";
-import { join as join15 } from "node:path";
+import { appendFileSync as appendFileSync3, existsSync as existsSync11, mkdirSync as mkdirSync4, readFileSync as readFileSync13 } from "node:fs";
+import { join as join14 } from "node:path";
 function journalPath(runDir) {
-  return join15(runDir, "journal.jsonl");
+  return join14(runDir, "journal.jsonl");
 }
 function appendJournal(runDir, e) {
   mkdirSync4(runDir, { recursive: true });
@@ -7554,8 +7675,8 @@ function appendJournal(runDir, e) {
 }
 
 // packages/core/dist/lift.js
-import { existsSync as existsSync13, readdirSync as readdirSync9, statSync as statSync9 } from "node:fs";
-import { join as join16 } from "node:path";
+import { existsSync as existsSync12, readdirSync as readdirSync9, statSync as statSync9 } from "node:fs";
+import { join as join15 } from "node:path";
 function aggregationShape(s) {
   const reps2 = s.reps ?? 1;
   return { reps: reps2, threshold: reps2 > 1 ? s.pass_threshold ?? null : null };
@@ -7702,8 +7823,8 @@ function isDir2(p) {
   }
 }
 function modeInsensitiveIds(skillDir) {
-  const specPath = join16(skillDir, "tests", "specification.yaml");
-  if (!existsSync13(specPath))
+  const specPath = join15(skillDir, "tests", "specification.yaml");
+  if (!existsSync12(specPath))
     return [];
   try {
     return loadSpec(specPath).scenarios.filter((s) => s.systemPromptFile).map((s) => s.id);
@@ -7712,14 +7833,14 @@ function modeInsensitiveIds(skillDir) {
   }
 }
 function collectLift(skillDir) {
-  const resultsRoot = join16(skillDir, "tests", "results");
-  if (!existsSync13(resultsRoot))
+  const resultsRoot = join15(skillDir, "tests", "results");
+  if (!existsSync12(resultsRoot))
     return [];
   const modeInsensitive = modeInsensitiveIds(skillDir);
   const lifts = [];
-  for (const tag of readdirSync9(resultsRoot).filter((n) => isDir2(join16(resultsRoot, n))).sort()) {
-    const tagDir = join16(resultsRoot, tag);
-    const runDirs = readdirSync9(tagDir).map((n) => join16(tagDir, n)).filter((p) => isDir2(p) && existsSync13(join16(p, "results.yaml"))).sort();
+  for (const tag of readdirSync9(resultsRoot).filter((n) => isDir2(join15(resultsRoot, n))).sort()) {
+    const tagDir = join15(resultsRoot, tag);
+    const runDirs = readdirSync9(tagDir).map((n) => join15(tagDir, n)).filter((p) => isDir2(p) && existsSync12(join15(p, "results.yaml"))).sort();
     let red;
     let skillOn;
     for (const rd of runDirs) {
@@ -7774,8 +7895,8 @@ async function runPool(tasks, concurrency) {
 }
 
 // packages/core/dist/regrade.js
-import { readFileSync as readFileSync14, writeFileSync as writeFileSync4, existsSync as existsSync14 } from "node:fs";
-import { join as join18 } from "node:path";
+import { readFileSync as readFileSync14, writeFileSync as writeFileSync4, existsSync as existsSync13 } from "node:fs";
+import { basename as basename2, join as join17 } from "node:path";
 import { createHash as createHash8 } from "node:crypto";
 
 // packages/core/dist/provider-failure.js
@@ -7841,12 +7962,12 @@ function failureFromPreamble(transcript, marker) {
 
 // packages/core/dist/resource-monitor.js
 import { mkdirSync as mkdirSync5, writeFileSync as writeFileSync3, renameSync as renameSync2 } from "node:fs";
-import { join as join17 } from "node:path";
+import { join as join16 } from "node:path";
 import { randomUUID } from "node:crypto";
 async function withResourceMonitoring(directory, work, options = {}) {
   mkdirSync5(directory, { recursive: true, mode: 448 });
   const id = randomUUID();
-  const path = join17(directory, `resources-${id}.json`), pending = path + ".tmp";
+  const path = join16(directory, `resources-${id}.json`), pending = path + ".tmp";
   const controller = new AbortController();
   const inherited = options.signal ?? getProcessSignal();
   const abort = () => controller.abort(inherited?.reason);
@@ -7990,19 +8111,24 @@ async function judgeOneRep(opts) {
   const inputBytes = JSON.stringify({ schema: 1, judge, execution: opts.execution ?? null, prompts: g.prompts }) + "\n";
   const inputHash = createHash8("sha256").update(inputBytes).digest("hex");
   const artifact2 = `judge-input.${inputHash}.txt`;
-  const inputPath = join18(runDir, artifact2);
-  if (existsSync14(inputPath)) {
+  const inputPath = join17(runDir, artifact2);
+  if (existsSync13(inputPath)) {
     if (readFileSync14(inputPath, "utf8") !== inputBytes)
       throw new Error("judge input artifact has conflicting bytes");
   } else
     writeFileSync4(inputPath, inputBytes, { encoding: "utf8", flag: "wx", mode: 384 });
+  const notShown = notShownToJudge(opts.execution, transcript, basename2(diffPath(runDir, scenario.id, mode, rep)));
   const input = {
     artifact: artifact2,
     sha256: inputHash,
     execution: opts.execution?.status === "verified" ? "verified" : "unknown",
-    ...opts.execution?.traceSha256 ? { trace_sha256: opts.execution.traceSha256 } : {}
+    ...opts.execution?.traceSha256 ? { trace_sha256: opts.execution.traceSha256 } : {},
+    ...notShown.length ? { not_shown: notShown } : {}
   };
-  writeFileSync4(judgeRawPath(runDir, scenario.id, mode, rep), formatJudgeRawReplies(g.rawReplies), "utf8");
+  const rawPath = judgeRawPath(runDir, scenario.id, mode, rep);
+  writeFileSync4(rawPath, formatJudgeRawReplies(g.rawReplies), "utf8");
+  if (g.verdict === "ERROR")
+    g.reason = g.reason.replace("the saved judge reply", basename2(rawPath));
   const outcome = normalizeRepOutcome({
     verdict: g.verdict,
     reason: g.reason,
@@ -8047,7 +8173,7 @@ async function regradeScenario(opts) {
     }
     const file = files.find((file2) => (repIndexOf(file2) ?? 0) === repetition);
     const rep = repIndexOf(file) ?? void 0;
-    const transcript = readFileSync14(join18(opts.runDir, file), "utf8");
+    const transcript = readFileSync14(join17(opts.runDir, file), "utf8");
     const execution = savedExecution(opts, mode, rep, transcript);
     outcomes.push(await judgeOneRep({
       runDir: opts.runDir,
@@ -8081,7 +8207,7 @@ async function regradeRun(opts) {
   throwIfProcessAborted();
   const { runDir, spec, adapter, specDir } = opts;
   const now = opts.now ?? (() => (/* @__PURE__ */ new Date()).toISOString());
-  const prev = existsSync14(join18(runDir, "results.yaml")) ? readResults(runDir) : null;
+  const prev = existsSync13(join17(runDir, "results.yaml")) ? readResults(runDir) : null;
   if (opts.onlyUnparsed && !prev)
     throw new Error(`--unparsed-only needs a prior results.yaml in ${runDir}`);
   if (opts.onlyUnparsed && opts.onlySuspect)
@@ -8154,7 +8280,7 @@ async function regradeRun(opts) {
         prior,
         ...prev?.model.includes(":") ? { subject: prev.subject_profile ?? parseModelRef(prev.model) } : {},
         piVersion: prev?.harness_cli_version
-      }, mode, rep, readFileSync14(join18(runDir, file), "utf8"));
+      }, mode, rep, readFileSync14(join17(runDir, file), "utf8"));
     }
   }
   const references = Object.fromEntries(targets.map((id) => [id, resolveJudgeReferences(specById.get(id), specDir)]));
@@ -8254,7 +8380,7 @@ async function regradeRun(opts) {
 // packages/core/dist/canary.js
 import { readFileSync as readFileSync15, realpathSync as realpathSync5 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join19, resolve as resolve12 } from "node:path";
+import { join as join18, resolve as resolve12 } from "node:path";
 function skillBody(text3) {
   const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text3);
   return m ? text3.slice(m[0].length) : text3;
@@ -8285,7 +8411,7 @@ function quotedHeading(reply, anchor) {
   return reply !== null && reply.split(/\r?\n/).some((line) => normalize(line.replace(/^\s*(?:[-+]\s+|\d+[.)]\s+)?(?:##\s+)?/, "")) === normalize(anchor));
 }
 function canonicalPath(path, cwd) {
-  const expanded = /^~[/\\]/.test(path) ? join19(homedir2(), path.slice(2)) : path;
+  const expanded = /^~[/\\]/.test(path) ? join18(homedir2(), path.slice(2)) : path;
   const absolute2 = resolve12(cwd, expanded);
   try {
     return realpathSync5(absolute2);
@@ -8297,8 +8423,9 @@ function observedSkillRead(traces, skillPath, cwd) {
   const expected = canonicalPath(skillPath, cwd);
   return traces.some((trace) => trace.tool_calls.some((call) => call.name === "read" && call.isError === false && call.completionIndex >= 0 && call.result.bytes > 0 && typeof call.args.path === "string" && canonicalPath(call.args.path, cwd) === expected));
 }
+var MAX_REPLY_CHARS = 2e4;
 async function runDeliveryCanary(opts) {
-  const skillPath = join19(opts.skillDir, "SKILL.md");
+  const skillPath = join18(opts.skillDir, "SKILL.md");
   const observations = {
     localSkillAvailable: false,
     loadingRequested: false,
@@ -8367,7 +8494,7 @@ async function runDeliveryCanary(opts) {
     anchor,
     observations,
     probeCalls: 1,
-    detail: ok ? observations.successfulSkillRead === "observed" ? "Observed an instructed read of the selected skill and a matching heading. Autonomous selection remains untested." : "The final assistant response matched a heading; this adapter did not provide read evidence. Loading and autonomous selection remain unverified." : observations.returnedAnchor ? "The heading matched, but no successful read of the selected skill was observed. A guess or preloaded context cannot establish instructed loading." : `No matching heading was returned. This does not establish that the skill is unavailable. Reply: ${reply?.slice(0, 400) || "(unavailable)"}`
+    detail: ok ? observations.successfulSkillRead === "observed" ? "Observed an instructed read of the selected skill and a matching heading. Autonomous selection remains untested." : "The final assistant response matched a heading; this adapter did not provide read evidence. Loading and autonomous selection remain unverified." : observations.returnedAnchor ? "The heading matched, but no successful read of the selected skill was observed. A guess or preloaded context cannot establish instructed loading." : `No matching heading was returned. This does not establish that the skill is unavailable. Reply: ${!reply ? "(unavailable)" : reply.length <= MAX_REPLY_CHARS ? reply : `${firstChars(reply, MAX_REPLY_CHARS)} (${reply.length - firstChars(reply, MAX_REPLY_CHARS).length} more characters of the reply left out)`}`
   };
 }
 function canaryFailure(skillName, result, cliVersion) {
@@ -8414,7 +8541,7 @@ var LEDGER_FILENAME = "pi-daddy.ledger.jsonl";
 function countLedgerEvents(runDir) {
   let text3;
   try {
-    text3 = readFileSync16(join20(runDir, LEDGER_FILENAME), "utf8");
+    text3 = readFileSync16(join19(runDir, LEDGER_FILENAME), "utf8");
   } catch {
     return 0;
   }
@@ -8449,7 +8576,7 @@ async function runSkillModel(opts) {
     log(`  \u26A0 judge (${judge.provider}:${judge.model}) resembles the model under test (${model.provider}:${model.model}) \u2014 verdicts may be inflated. Use a distinct judge.`);
   }
   const arm = opts.arm ?? NONE_ARM;
-  const runDir = runDirFor(dirname5(opts.testsDir ?? join20(skillDir, "tests")), adapter.name, model, timestamp2, arm.name);
+  const runDir = runDirFor(dirname5(opts.testsDir ?? join19(skillDir, "tests")), adapter.name, model, timestamp2, arm.name);
   mkdirSync6(runDir, { recursive: true });
   ensureResultsGitignore(dirname5(dirname5(runDir)));
   return withResourceMonitoring(runDir, async () => {
@@ -8876,28 +9003,28 @@ async function runRep(scenario, rep, repCount, ctx) {
 }
 
 // packages/core/dist/rescore.js
-import { existsSync as existsSync15 } from "node:fs";
-import { join as join21 } from "node:path";
+import { existsSync as existsSync14 } from "node:fs";
+import { join as join20 } from "node:path";
 
 // packages/core/dist/report.js
-import { existsSync as existsSync16, readdirSync as readdirSync10, statSync as statSync10 } from "node:fs";
-import { basename as basename2, join as join22 } from "node:path";
+import { existsSync as existsSync15, readdirSync as readdirSync10, statSync as statSync10 } from "node:fs";
+import { basename as basename3, join as join21 } from "node:path";
 function latestRunDir(tagDir) {
   if (!statSync10(tagDir).isDirectory())
     return null;
-  const runs = readdirSync10(tagDir).map((n) => join22(tagDir, n)).filter((p) => statSync10(p).isDirectory() && existsSync16(join22(p, "results.yaml"))).sort();
+  const runs = readdirSync10(tagDir).map((n) => join21(tagDir, n)).filter((p) => statSync10(p).isDirectory() && existsSync15(join21(p, "results.yaml"))).sort();
   return runs.length ? runs[runs.length - 1] : null;
 }
 function collectReport(skillDir) {
-  const specPath = join22(skillDir, "tests", "specification.yaml");
+  const specPath = join21(skillDir, "tests", "specification.yaml");
   const spec = loadSpec(specPath);
   const scenarios = spec.scenarios.map((s) => ({ id: s.id, title: s.title, critical: s.critical }));
-  const resultsRoot = join22(skillDir, "tests", "results");
+  const resultsRoot = join21(skillDir, "tests", "results");
   const liftByTag = new Map(collectLift(skillDir).map((l) => [l.tag, l]));
   const boundaryByCell = new Map(boundaryCells(collectStability(skillDir)).map((c) => [`${c.tag}\0${c.mode}\0${c.id}`, c]));
   const columns = [];
-  if (existsSync16(resultsRoot)) {
-    const tags = readdirSync10(resultsRoot).map((n) => join22(resultsRoot, n)).filter((p) => statSync10(p).isDirectory()).sort();
+  if (existsSync15(resultsRoot)) {
+    const tags = readdirSync10(resultsRoot).map((n) => join21(resultsRoot, n)).filter((p) => statSync10(p).isDirectory()).sort();
     for (const tagDir of tags) {
       const runDir = latestRunDir(tagDir);
       if (!runDir)
@@ -8905,7 +9032,7 @@ function collectReport(skillDir) {
       const r = readResults(runDir);
       const normalized = r.scenarios.map(normalizeScenarioResult);
       const grade = normalized.some((s, i) => s !== r.scenarios[i]) ? finalizeResults({ ...r, scenarios: normalized }, scoreContextFor(r, spec)).effective_grade : r.effective_grade;
-      const tagName = basename2(tagDir);
+      const tagName = basename3(tagDir);
       const cells = {};
       for (const s of normalized) {
         const boundary = boundaryByCell.get(`${tagName}\0${r.mode}\0${s.id}`);
@@ -8928,6 +9055,7 @@ function collectReport(skillDir) {
           } : {},
           judge_verdict: s.judge_verdict,
           judge_reason: s.judge_reason,
+          ...judgedInPart(s) ? { judged_in_part: judgedInPart(s) } : {},
           suspect: s.suspect ?? false,
           // suspect defaults false for older results that predate the field
           reps: s.reps,
@@ -8996,8 +9124,8 @@ function renderReport(template, data, gradeScript) {
 
 // packages/core/dist/authoring.js
 import { createHash as createHash9, randomUUID as randomUUID2 } from "node:crypto";
-import { existsSync as existsSync17, lstatSync as lstatSync3, mkdirSync as mkdirSync7, readFileSync as readFileSync17, renameSync as renameSync3, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
-import { basename as basename3, dirname as dirname6, isAbsolute as isAbsolute9, join as join23, relative as relative6, resolve as resolve14, sep as sep4 } from "node:path";
+import { existsSync as existsSync16, lstatSync as lstatSync3, mkdirSync as mkdirSync7, readFileSync as readFileSync17, renameSync as renameSync3, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { basename as basename4, dirname as dirname6, isAbsolute as isAbsolute9, join as join22, relative as relative6, resolve as resolve14, sep as sep4 } from "node:path";
 var QUESTIONS = [
   { key: "purpose", prompt: "Who will use this skill, and what job should it help them do?" },
   { key: "outcomes", prompt: "What should a successful result contain, and what would make it unacceptable?" },
@@ -9006,6 +9134,7 @@ var QUESTIONS = [
   { key: "delivery", prompt: "Create a portable Pi skill only, or also a separate pi-daddy subagent definition?", options: ["skill", "skill-and-agent"] },
   { key: "placement", prompt: "Keep evaluations with the skill, or in a separate evaluation repository?", options: ["same-repo", "separate-repo"] }
 ];
+var MAX_FILE_BYTES = 16 * 1024 * 1024;
 var hash = (text3) => createHash9("sha256").update(text3).digest("hex");
 var text = (value) => typeof value === "string" && value.trim().length > 0;
 function safeName(name) {
@@ -9035,7 +9164,7 @@ function noLinks(path) {
 }
 function readOptional(path) {
   noLinks(path);
-  if (!existsSync17(path))
+  if (!existsSync16(path))
     return null;
   if (!lstatSync3(path).isFile())
     throw new Error(`Expected an ordinary file: ${path}`);
@@ -9046,32 +9175,32 @@ function readOptional(path) {
   return content;
 }
 function stateDir(root, name) {
-  return join23(resolve14(root), ".skill-harness", "authoring", safeName(name));
+  return join22(resolve14(root), ".skill-harness", "authoring", safeName(name));
 }
 function writeAtomic(path, content, expectedHash) {
   noLinks(path);
   mkdirSync7(dirname6(path), { recursive: true, mode: 448 });
-  const temporary = join23(dirname6(path), `.authoring-${randomUUID2()}.tmp`);
+  const temporary = join22(dirname6(path), `.authoring-${randomUUID2()}.tmp`);
   try {
-    const mode = existsSync17(path) ? lstatSync3(path).mode & 511 : 384;
+    const mode = existsSync16(path) ? lstatSync3(path).mode & 511 : 384;
     writeFileSync6(temporary, content, { flag: "wx", mode });
     noLinks(path);
     if (expectedHash && (lstatSync3(path).nlink !== 1 || hash(readOptional(path) ?? "") !== expectedHash))
       throw Error("Skill changed before replacement");
     renameSync3(temporary, path);
   } finally {
-    if (existsSync17(temporary))
+    if (existsSync16(temporary))
       rmSync2(temporary);
   }
 }
 function save(state) {
-  writeAtomic(join23(stateDir(state.root, state.name), "state.json"), JSON.stringify(state, null, 2) + "\n");
+  writeAtomic(join22(stateDir(state.root, state.name), "state.json"), JSON.stringify(state, null, 2) + "\n");
 }
 function protectLocalRecords(root) {
-  const ignore = join23(resolve14(root), ".skill-harness", "authoring", ".gitignore");
+  const ignore = join22(resolve14(root), ".skill-harness", "authoring", ".gitignore");
   noLinks(ignore);
   mkdirSync7(dirname6(ignore), { recursive: true, mode: 448 });
-  if (!existsSync17(ignore))
+  if (!existsSync16(ignore))
     writeFileSync6(ignore, "*\n", { flag: "wx", mode: 384 });
 }
 function validateAnswers(answers) {
@@ -9107,7 +9236,7 @@ function nextQuestion(state) {
 }
 function locations(state) {
   const evalRoot = state.answers.placement === "separate-repo" ? resolve14(state.root, state.answers.evalRoot) : state.skillsRoot;
-  return { skill: state.skillDir, evals: join23(evalRoot, state.name, "tests"), agent: state.agentRoot, evalRoot };
+  return { skill: state.skillDir, evals: join22(evalRoot, state.name, "tests"), agent: state.agentRoot, evalRoot };
 }
 function destination(state, file) {
   if (!["skill", "evals", "agent"].includes(file.area))
@@ -9125,22 +9254,22 @@ function destination(state, file) {
 function startAuthoring(options) {
   const root = resolve14(options.root);
   noLinks(root);
-  if (!existsSync17(root) || !lstatSync3(root).isDirectory())
+  if (!existsSync16(root) || !lstatSync3(root).isDirectory())
     throw new Error("Authoring root must be an existing directory");
   const name = safeName(options.name);
   if (!text(options.idea))
     throw new Error("An initial skill idea is required");
   const dir = stateDir(root, name);
-  if (existsSync17(join23(dir, "state.json"))) {
+  if (existsSync16(join22(dir, "state.json"))) {
     const existing = readAuthoring(root, name);
     if (existing.idea !== options.idea)
       throw new Error("This name already has a different authoring brief; resume it or choose another name");
     return existing;
   }
   const skillDir = options.skillDir ? resolve14(root, options.skillDir) : resolve14(root, options.skillRoot ?? "skills", name);
-  if (basename3(skillDir) !== name)
+  if (basename4(skillDir) !== name)
     throw new Error("Selected skill directory must match the skill name so Pi and eval discovery agree");
-  const existingSkill = readOptional(join23(skillDir, "SKILL.md"));
+  const existingSkill = readOptional(join22(skillDir, "SKILL.md"));
   if (options.skillDir && existingSkill === null)
     throw new Error("Imported skillDir must contain SKILL.md");
   const state = {
@@ -9152,7 +9281,7 @@ function startAuthoring(options) {
     skillsRoot: dirname6(skillDir),
     agentRoot: resolve14(root, options.agentRoot ?? "agents"),
     answers: validateAnswers({ ...options.answers, ...options.evalRoot ? { evalRoot: options.evalRoot } : {} }),
-    imported: existingSkill === null ? null : { path: join23(skillDir, "SKILL.md"), sha256: hash(existingSkill) },
+    imported: existingSkill === null ? null : { path: join22(skillDir, "SKILL.md"), sha256: hash(existingSkill) },
     revision: 1
   };
   noLinks(state.agentRoot);
@@ -9161,11 +9290,11 @@ function startAuthoring(options) {
   return state;
 }
 function readAuthoring(root, name) {
-  const raw = readOptional(join23(stateDir(root, name), "state.json"));
+  const raw = readOptional(join22(stateDir(root, name), "state.json"));
   if (raw === null)
     throw new Error(`No authoring brief for ${name}`);
   const state = JSON.parse(raw);
-  if (state.schema !== 1 || state.name !== name || state.root !== resolve14(root) || !text(state.idea) || state.skillsRoot !== dirname6(state.skillDir) || basename3(state.skillDir) !== name)
+  if (state.schema !== 1 || state.name !== name || state.root !== resolve14(root) || !text(state.idea) || state.skillsRoot !== dirname6(state.skillDir) || basename4(state.skillDir) !== name)
     throw new Error("Invalid authoring state identity");
   validateAnswers(state.answers);
   noLinks(state.skillDir);
@@ -9196,7 +9325,7 @@ function frontmatter(content, filename) {
 function checkAgent(state, file) {
   if (!file.path.endsWith(".md"))
     throw new Error("Agent definitions must be Markdown files");
-  const identity = basename3(file.path, ".md");
+  const identity = basename4(file.path, ".md");
   safeName(identity);
   if (identity === state.name)
     throw new Error("Agent wrapper name must differ from the portable skill name; use <skill>-agent.md to avoid Pi resource collisions");
@@ -9283,7 +9412,7 @@ function draftIssues(state, draft) {
         const staged = draft.files.some((f) => f.area === "evals" && f.path.startsWith(fixture.replace(/\/$/, "") + "/"));
         const actual = resolve14(locations(state).evals, fixture);
         noLinks(actual);
-        if (!staged && (!existsSync17(actual) || !lstatSync3(actual).isDirectory()))
+        if (!staged && (!existsSync16(actual) || !lstatSync3(actual).isDirectory()))
           issues.push(`${scenario.id} fixture is missing: ${fixture}`);
       }
       for (const path of [scenario.systemPromptFile, ...scenario.extensions ?? [], ...scenario.judgeReferences ?? [], scenario.assert?.post_test].filter((v) => !!v)) {
@@ -9309,12 +9438,12 @@ function draftIssues(state, draft) {
         const staged = draft.files.filter((f) => f.area === "evals" && f.path.startsWith(prefix)).map((f) => f.path.slice(prefix.length));
         const actual = resolve14(locations(state).evals, fixture);
         noLinks(actual);
-        return [.../* @__PURE__ */ new Set([...staged, ...existsSync17(actual) && lstatSync3(actual).isDirectory() ? fixtureInventory2(actual) : []])];
+        return [.../* @__PURE__ */ new Set([...staged, ...existsSync16(actual) && lstatSync3(actual).isDirectory() ? fixtureInventory2(actual) : []])];
       }
     })) {
       (finding.severity === "error" ? issues : warnings).push(`${finding.scenario}: ${finding.message}`);
     }
-    if (state.answers.placement === "separate-repo" && existsSync17(join23(state.skillDir, "tests", "specification.yaml"))) {
+    if (state.answers.placement === "separate-repo" && existsSync16(join22(state.skillDir, "tests", "specification.yaml"))) {
       issues.push("The imported skill already has an in-repo specification; explicitly relocate it before selecting separate evals (specifications are not merged)");
     }
     if (state.answers.delivery === "skill-and-agent") {
@@ -9323,7 +9452,7 @@ function draftIssues(state, draft) {
         issues.push("Selected skill-and-agent delivery needs a separate agent definition");
       const agentNames = /* @__PURE__ */ new Set();
       for (const file of agents) {
-        const identity = basename3(file.path, ".md");
+        const identity = basename4(file.path, ".md");
         if (agentNames.has(identity))
           throw new Error(`Duplicate Pi agent resource name: ${identity}`);
         agentNames.add(identity);
@@ -9339,14 +9468,14 @@ function stageAuthoringDraft(root, name, draft) {
   const state = readAuthoring(root, name);
   if (nextQuestion(state))
     throw new Error("Complete the authoring brief before staging a draft");
-  if (!Array.isArray(draft.files) || !draft.files.length || draft.files.length > 200)
-    throw new Error("Draft needs between 1 and 200 selected files");
+  if (!Array.isArray(draft.files) || !draft.files.length)
+    throw new Error("Draft needs at least one selected file");
   if (draft.labelStatus !== "proposed" && draft.labelStatus !== "reviewed")
     throw new Error("Expected-label status must be proposed or author reviewed");
   if (draft.files.some((f) => f.area === "evals" && f.path === "authoring.json"))
     throw new Error("authoring.json is generated from the reviewed brief");
   const files = structuredClone(draft.files);
-  const skill = files.find((f) => f.area === "skill" && f.path === "SKILL.md")?.content ?? readOptional(join23(state.skillDir, "SKILL.md"));
+  const skill = files.find((f) => f.area === "skill" && f.path === "SKILL.md")?.content ?? readOptional(join22(state.skillDir, "SKILL.md"));
   if (skill !== null && !files.some((f) => f.area === "skill" && f.path === "SKILL.md"))
     files.push({ area: "skill", path: "SKILL.md", content: skill });
   const loc = locations(state);
@@ -9363,8 +9492,11 @@ function stageAuthoringDraft(root, name, draft) {
   }, null, 2) + "\n" });
   const seen = /* @__PURE__ */ new Set();
   const changes = files.map((file) => {
-    if (typeof file.content !== "string" || file.content.includes("\0") || Buffer.byteLength(file.content) > 1024 * 1024)
-      throw new Error("Each authored file must be UTF-8 text of at most 1 MiB");
+    if (typeof file.content !== "string" || file.content.includes("\0"))
+      throw new Error(`Each authored file must be UTF-8 text: ${file.path}`);
+    const size = Buffer.byteLength(file.content);
+    if (size > MAX_FILE_BYTES)
+      throw new Error(`${file.path} has ${size} bytes; a file of a draft may have at most ${MAX_FILE_BYTES}. Split it into smaller files`);
     const path = destination(state, file);
     const key = path.toLowerCase();
     if (seen.has(key))
@@ -9412,7 +9544,7 @@ function inspectAuthoring(root, name) {
 function applyAuthoring(root, name, options) {
   const dir = stateDir(root, name);
   noLinks(dir);
-  const lock = join23(dir, "apply.lock");
+  const lock = join22(dir, "apply.lock");
   writeFileSync6(lock, String(process.pid), { flag: "wx", mode: 384 });
   try {
     const preview = inspectAuthoring(root, name);
@@ -9427,7 +9559,7 @@ function applyAuthoring(root, name, options) {
     }
     for (const [index2, change] of preview.changes.entries()) {
       if (change.before !== null)
-        writeAtomic(join23(dir, "backups", options.digest, `${index2}.txt`), change.before);
+        writeAtomic(join22(dir, "backups", options.digest, `${index2}.txt`), change.before);
     }
     for (const change of preview.changes) {
       const current = readOptional(change.destination);
@@ -9447,18 +9579,18 @@ function applyAuthoring(root, name, options) {
 
 // packages/core/dist/authoring-contract-review.js
 import { createHash as createHash11 } from "node:crypto";
-import { existsSync as existsSync19, lstatSync as lstatSync4, mkdirSync as mkdirSync9, readFileSync as readFileSync20, writeFileSync as writeFileSync8 } from "node:fs";
-import { basename as basename5, dirname as dirname8, join as join26, resolve as resolve16 } from "node:path";
+import { existsSync as existsSync18, lstatSync as lstatSync4, mkdirSync as mkdirSync9, readFileSync as readFileSync20, writeFileSync as writeFileSync8 } from "node:fs";
+import { basename as basename6, dirname as dirname8, join as join25, resolve as resolve16 } from "node:path";
 
 // packages/core/dist/calibration.js
 import { createHash as createHash10 } from "node:crypto";
 import { mkdirSync as mkdirSync8, readFileSync as readFileSync19, realpathSync as realpathSync6, statSync as statSync11, writeFileSync as writeFileSync7 } from "node:fs";
-import { basename as basename4, dirname as dirname7, isAbsolute as isAbsolute10, join as join25, relative as relative7, resolve as resolve15 } from "node:path";
+import { basename as basename5, dirname as dirname7, isAbsolute as isAbsolute10, join as join24, relative as relative7, resolve as resolve15 } from "node:path";
 
 // packages/core/dist/defaults.js
-import { existsSync as existsSync18, readFileSync as readFileSync18 } from "node:fs";
+import { existsSync as existsSync17, readFileSync as readFileSync18 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { join as join24 } from "node:path";
+import { join as join23 } from "node:path";
 function selectPreferredCandidate(candidates) {
   if (candidates.length === 0)
     return void 0;
@@ -9489,9 +9621,9 @@ function ecosystemFastCandidates() {
       push(part);
   }
   try {
-    const dir = process.env.PI_CODING_AGENT_DIR?.trim() || join24(homedir3(), ".pi", "agent");
-    const file = join24(dir, "ecosystem.json");
-    if (existsSync18(file)) {
+    const dir = process.env.PI_CODING_AGENT_DIR?.trim() || join23(homedir3(), ".pi", "agent");
+    const file = join23(dir, "ecosystem.json");
+    if (existsSync17(file)) {
       const parsed = JSON.parse(readFileSync18(file, "utf8"));
       push(parsed?.models?.fast);
       if (Array.isArray(parsed?.modelFallbacks?.fast)) {
@@ -9547,7 +9679,11 @@ var hash2 = (bytes) => createHash10("sha256").update(bytes).digest("hex");
 var HASH2 = /^[a-f0-9]{64}$/;
 var ID = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 var object2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-function selectedFile(root, path, limit = 2097152) {
+var MAX_TRANSCRIPT_BYTES = 4 * 1024 * 1024;
+var MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
+var MAX_INPUTS_BYTES = 256 * 1024 * 1024;
+var MAX_CONTROLS = 1e3;
+function selectedFile(root, path, limit = MAX_ARTIFACT_BYTES) {
   if (!path || /[\\:\x00-\x1f]/.test(path) || path.startsWith("/") || path.split("/").some((part) => !part || part === "." || part === ".."))
     throw new Error(`Unsafe calibration path: ${path}`);
   const abs = realpathSync6(resolve15(root, path));
@@ -9555,13 +9691,17 @@ function selectedFile(root, path, limit = 2097152) {
   if (isAbsolute10(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\"))
     throw new Error(`Calibration path escapes its directory: ${path}`);
   const info = statSync11(abs);
-  if (!info.isFile() || info.size > limit)
-    throw new Error(`Calibration artifact is not a bounded regular file: ${path}`);
+  if (!info.isFile())
+    throw new Error(`Calibration artifact is not a regular file: ${path}`);
+  if (info.size > limit)
+    throw new Error(`Calibration artifact ${path} has ${info.size} bytes; at most ${limit} are possible. Select a smaller file`);
   return abs;
 }
 function validateManifest(manifest, manifestPath, manifestSha256) {
-  if (!object2(manifest) || manifest.schema !== 1 || manifest.purpose !== "judge-calibration" || typeof manifest.specFile !== "string" || !HASH2.test(manifest.specSha256) || !Array.isArray(manifest.controls) || manifest.controls.length < 1 || manifest.controls.length > 100)
+  if (!object2(manifest) || manifest.schema !== 1 || manifest.purpose !== "judge-calibration" || typeof manifest.specFile !== "string" || !HASH2.test(manifest.specSha256) || !Array.isArray(manifest.controls) || manifest.controls.length < 1)
     throw new Error("Invalid judge calibration manifest");
+  if (manifest.controls.length > MAX_CONTROLS)
+    throw new Error(`The calibration has ${manifest.controls.length} controls; at most ${MAX_CONTROLS} are possible, because each one is a paid request. Split them into two calibrations`);
   const specDir = dirname7(resolve15(manifestPath));
   const specPath = selectedFile(specDir, manifest.specFile);
   if (hash2(readFileSync19(specPath)) !== manifest.specSha256)
@@ -9570,9 +9710,12 @@ function validateManifest(manifest, manifestPath, manifestSha256) {
   const ids = /* @__PURE__ */ new Set();
   const issues = [];
   const controls = manifest.controls.map((control) => {
-    if (!object2(control) || typeof control.id !== "string" || !ID.test(control.id) || ids.has(control.id) || !["PASS", "FAIL"].includes(control.expected) || !["authored", "saved", "equivalent"].includes(control.kind) || typeof control.transcript !== "string" || !control.transcript.trim() || Buffer.byteLength(control.transcript) > 262144 || typeof control.rationale !== "string" || !control.rationale.trim() || !object2(control.review) || !["proposed", "accepted"].includes(control.review.status) || !HASH2.test(control.transcriptSha256) || hash2(control.transcript) !== control.transcriptSha256 || !HASH2.test(control.rubricSha256)) {
+    if (!object2(control) || typeof control.id !== "string" || !ID.test(control.id) || ids.has(control.id) || !["PASS", "FAIL"].includes(control.expected) || !["authored", "saved", "equivalent"].includes(control.kind) || typeof control.transcript !== "string" || !control.transcript.trim() || typeof control.rationale !== "string" || !control.rationale.trim() || !object2(control.review) || !["proposed", "accepted"].includes(control.review.status) || !HASH2.test(control.transcriptSha256) || hash2(control.transcript) !== control.transcriptSha256 || !HASH2.test(control.rubricSha256)) {
       throw new Error(`Invalid calibration control: ${String(control?.id)}`);
     }
+    const size = Buffer.byteLength(control.transcript);
+    if (size > MAX_TRANSCRIPT_BYTES)
+      throw new Error(`${control.id}: the transcript has ${size} bytes; at most ${MAX_TRANSCRIPT_BYTES} are possible. Shorten it to what the checklist needs`);
     ids.add(control.id);
     const scenario = spec.scenarios.find((s) => s.id === control.scenarioId);
     if (!scenario)
@@ -9655,14 +9798,14 @@ ${scope} Assess the supplied response/code against the semantic checklist and re
 function prepareCalibration(options) {
   const specPath = resolve15(options.specPath);
   const specDir = dirname7(specPath);
-  const manifestPath = resolve15(options.manifestPath ?? join25(specDir, "calibration.json"));
+  const manifestPath = resolve15(options.manifestPath ?? join24(specDir, "calibration.json"));
   if (dirname7(manifestPath) !== specDir)
     throw new Error("Keep calibration.json beside its specification; selected evidence stays below that directory");
   const spec = loadSpec(specPath);
   const manifest = {
     schema: 1,
     purpose: "judge-calibration",
-    specFile: basename4(specPath),
+    specFile: basename5(specPath),
     specSha256: hash2(readFileSync19(specPath)),
     controls: options.controls.map((control) => {
       const scenario = spec.scenarios.find((s) => s.id === control.scenarioId);
@@ -9689,19 +9832,19 @@ function prepareCalibration(options) {
     })
   };
   const bytes = JSON.stringify(manifest, null, 2) + "\n";
-  if (Buffer.byteLength(bytes) > 4194304)
-    throw new Error("Calibration manifest exceeds 4 MiB; select fewer controls");
   const loaded = validateManifest(manifest, manifestPath, hash2(bytes));
+  if (Buffer.byteLength(bytes) > MAX_ARTIFACT_BYTES)
+    throw new Error(`The calibration manifest would have ${Buffer.byteLength(bytes)} bytes; at most ${MAX_ARTIFACT_BYTES} are possible. Split the controls into two calibrations`);
   writeFileSync7(manifestPath, bytes, { flag: "wx", mode: 384 });
   return loaded;
 }
 function loadCalibration(manifestPath) {
   const info = statSync11(manifestPath);
-  if (!info.isFile() || info.size > 4194304)
-    throw new Error("Calibration manifest must be a regular file of at most 4 MiB");
+  if (!info.isFile())
+    throw new Error("Calibration manifest must be a regular file");
+  if (info.size > MAX_ARTIFACT_BYTES)
+    throw new Error(`The calibration manifest has ${info.size} bytes; at most ${MAX_ARTIFACT_BYTES} are possible. Split the controls into two calibrations`);
   const bytes = readFileSync19(manifestPath);
-  if (bytes.length > 4194304)
-    throw new Error("Calibration manifest exceeds 4 MiB");
   return validateManifest(JSON.parse(bytes.toString("utf8")), manifestPath, hash2(bytes));
 }
 
@@ -9709,7 +9852,8 @@ function loadCalibration(manifestPath) {
 var hash3 = (value) => createHash11("sha256").update(value).digest("hex");
 var encode = (value) => JSON.stringify(value, null, 2) + "\n";
 var nonempty = (value) => typeof value === "string" && value.trim().length > 0;
-var LIMIT2 = 2097152;
+var LIMIT2 = 64 * 1024 * 1024;
+var tooLarge2 = (path, size, limit) => new Error(`Contract review: ${path} has ${size} bytes; this review reads at most ${limit}. Use a smaller fixture or select fewer files`);
 var ID2 = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 function assertAcceptedProposal(original, accepted, by) {
   const proposal = (controls) => controls.map(({ review: _review, ...control }) => control);
@@ -9733,8 +9877,10 @@ function noLinks2(path) {
 function selectedText(path) {
   noLinks2(path);
   const info = lstatSync4(path);
-  if (!info.isFile() || info.size > LIMIT2)
-    throw new Error(`Contract input must be a bounded regular file: ${path}`);
+  if (!info.isFile())
+    throw new Error(`Contract input must be a regular file: ${path}`);
+  if (info.size > LIMIT2)
+    throw tooLarge2(path, info.size, LIMIT2);
   const bytes = readFileSync20(path);
   if (bytes.length > LIMIT2)
     throw new Error("Contract input grew beyond its size limit");
@@ -9745,13 +9891,13 @@ function selectedText(path) {
 }
 function recordDir(root, name) {
   const state = readAuthoring(root, name);
-  return join26(state.root, ".skill-harness", "authoring", state.name, "contract-review");
+  return join25(state.root, ".skill-harness", "authoring", state.name, "contract-review");
 }
 function saveRecord(root, name, prefix, record) {
   const text3 = encode(record);
+  const dir = recordDir(root, name), path = join25(dir, `${prefix}-${hash3(text3)}.json`);
   if (Buffer.byteLength(text3) > 4 * LIMIT2)
-    throw new Error("Contract review record exceeds 8 MiB");
-  const dir = recordDir(root, name), path = join26(dir, `${prefix}-${hash3(text3)}.json`);
+    throw tooLarge2("the record of all selected files", Buffer.byteLength(text3), 4 * LIMIT2);
   noLinks2(path);
   mkdirSync9(dir, { recursive: true, mode: 448 });
   try {
@@ -9765,8 +9911,10 @@ function saveRecord(root, name, prefix, record) {
 function readRecordText(path) {
   noLinks2(path);
   const info = lstatSync4(path);
-  if (!info.isFile() || info.size > 4 * LIMIT2)
-    throw new Error("Invalid contract review record size");
+  if (!info.isFile())
+    throw new Error("Invalid contract review record");
+  if (info.size > 4 * LIMIT2)
+    throw tooLarge2(path, info.size, 4 * LIMIT2);
   const bytes = readFileSync20(path);
   if (bytes.length > 4 * LIMIT2)
     throw new Error("Contract record grew beyond its size limit");
@@ -9777,15 +9925,15 @@ function readRecord(root, name, path, prefix) {
   if (dirname8(absolute2) !== recordDir(root, name))
     throw new Error("Select this project's retained contract record");
   const text3 = readRecordText(absolute2), sha2562 = hash3(text3);
-  if (basename5(absolute2) !== `${prefix}-${sha2562}.json`)
+  if (basename6(absolute2) !== `${prefix}-${sha2562}.json`)
     throw new Error("Contract review record identity changed");
   return { record: JSON.parse(text3), sha256: sha2562 };
 }
 function inspectAuthoringTaskContract(options) {
   const state = readAuthoring(options.root, options.name);
   const paths = (items = []) => {
-    if (!Array.isArray(items) || items.length > 16 || items.some((p) => !nonempty(p)))
-      throw new Error("Select at most 16 explicit contract files per kind");
+    if (!Array.isArray(items) || items.some((p) => !nonempty(p)))
+      throw new Error("Select explicit contract files");
     const selected2 = items.map((p) => resolve16(state.root, p));
     if (new Set(selected2).size !== selected2.length)
       throw new Error("Duplicate contract file selection");
@@ -9804,7 +9952,7 @@ function inspectAuthoringTaskContract(options) {
     const text3 = selectedText(path);
     total += Buffer.byteLength(text3);
     if (total > 4 * LIMIT2)
-      throw new Error("Selected contract inputs exceed 8 MiB");
+      throw tooLarge2("the selection up to " + path, total, 4 * LIMIT2);
     if (!bindings.some((b) => b.path === path))
       bindings.push({ path, sha256: hash3(text3) });
     return text3;
@@ -9829,7 +9977,7 @@ function inspectAuthoringTaskContract(options) {
           noLinks2(file.path);
           total += file.size;
           if (total > 4 * LIMIT2)
-            throw new Error("Selected contract inputs exceed 8 MiB");
+            throw tooLarge2("the selection up to " + file.path, total, 4 * LIMIT2);
           digest2.update(file.relative).update("\0");
           hashFixtureFile(digest2, file);
           digest2.update("\0");
@@ -9838,8 +9986,8 @@ function inspectAuthoringTaskContract(options) {
       }
     }
   }
-  const skill = join26(state.skillDir, "SKILL.md");
-  if (existsSync19(skill))
+  const skill = join25(state.skillDir, "SKILL.md");
+  if (existsSync18(skill))
     bind(skill);
   for (const [kind, files] of [["method", selection.methodFiles], ["source", selection.sourceFiles]]) {
     for (const path of files)
@@ -9894,12 +10042,12 @@ function describeAuthoringExecutionContext(task) {
   };
 }
 function validateObligations(task, obligations) {
-  if (!Array.isArray(obligations) || !obligations.length || obligations.length > 1e3)
-    throw new Error("Record bounded task obligations before reviewing controls");
+  if (!Array.isArray(obligations) || !obligations.length)
+    throw new Error("Record task obligations before reviewing controls");
   const ids = /* @__PURE__ */ new Set();
   for (const obligation of obligations) {
-    if (!obligation || !ID2.test(obligation.id) || ids.has(obligation.id) || !task.scenarioIds.includes(obligation.scenarioId) || !["task", "explicit-method", "derived"].includes(obligation.kind) || !nonempty(obligation.rationale) || !Array.isArray(obligation.anchors) || !obligation.anchors.length || obligation.anchors.length > 32)
-      throw new Error("Invalid or duplicate task obligation");
+    if (!obligation || !ID2.test(obligation.id) || ids.has(obligation.id) || !task.scenarioIds.includes(obligation.scenarioId) || !["task", "explicit-method", "derived"].includes(obligation.kind) || !nonempty(obligation.rationale) || !Array.isArray(obligation.anchors) || !obligation.anchors.length)
+      throw new Error(`Invalid or duplicate task obligation: ${String(obligation?.id)}. An id has a letter first and at most 80 letters, digits, _ or -`);
     ids.add(obligation.id);
     const anchors = obligation.anchors.map((anchor) => {
       const source = task.sources.find((s) => s.id === anchor.sourceId);
@@ -9927,7 +10075,7 @@ function prepareAuthoringTaskContract(options) {
 }
 function validateReview(record, task) {
   const loaded = loadCalibration(record.manifestPath);
-  if (loaded.manifestSha256 !== record.manifestSha256 || join26(loaded.specDir, JSON.parse(readRecordText(record.manifestPath)).specFile) !== task.selection.specPath)
+  if (loaded.manifestSha256 !== record.manifestSha256 || join25(loaded.specDir, JSON.parse(readRecordText(record.manifestPath)).specFile) !== task.selection.specPath)
     throw new Error("Controls or specification changed after contract review");
   if (!Array.isArray(record.criteria) || !Array.isArray(record.alternatives) || !record.alternatives.length || !nonempty(record.summary))
     throw new Error("Contract review requires criterion mappings, a minimal valid alternative and a summary");
@@ -9987,7 +10135,7 @@ function completeAuthoringContractReview(options) {
 function inspectAuthoringContractReview(options) {
   const result = { status: "missing", issues: [], mechanicalChecksOnly: true };
   try {
-    if (!nonempty(options.reviewPath) || !existsSync19(resolve16(options.root, options.reviewPath)))
+    if (!nonempty(options.reviewPath) || !existsSync18(resolve16(options.root, options.reviewPath)))
       return { ...result, issues: ["Prepare the task-first contract review before requesting label acceptance"] };
     const { record, sha256: sha2562 } = readRecord(options.root, options.name, options.reviewPath, "review");
     if (record.schema !== 1 || record.purpose !== "authoring-contract-review" || record.root !== resolve16(options.root) || record.name !== options.name || record.manifestPath !== resolve16(options.root, options.manifestPath))
@@ -10008,8 +10156,8 @@ function inspectAuthoringContractReview(options) {
     validateObligations(retained.record, retained.record.obligations);
     result.issues = validateReview(record, retained.record);
     result.status = "current";
-    const receipt = join26(recordDir(options.root, options.name), `accepted-${sha2562}.json`);
-    if (existsSync19(receipt)) {
+    const receipt = join25(recordDir(options.root, options.name), `accepted-${sha2562}.json`);
+    if (existsSync18(receipt)) {
       const accepted = JSON.parse(readRecordText(receipt));
       if (accepted.reviewSha256 !== sha2562 || accepted.originalManifestSha256 !== record.manifestSha256 || !nonempty(accepted.by))
         throw new Error("Invalid contract acceptance receipt");
@@ -10040,9 +10188,9 @@ function acceptAuthoringContractReview(options) {
   const record = inspected.record, loaded = loadCalibration(record.manifestPath);
   if (loaded.manifestSha256 !== record.manifestSha256)
     throw new Error("Controls changed during operator review");
-  const manifestPath = options.reviewedManifest ? resolve16(options.root, options.reviewedManifest) : join26(loaded.specDir, `calibration-reviewed-${inspected.reviewSha256}.json`);
+  const manifestPath = options.reviewedManifest ? resolve16(options.root, options.reviewedManifest) : join25(loaded.specDir, `calibration-reviewed-${inspected.reviewSha256}.json`);
   noLinks2(manifestPath);
-  const reused = existsSync19(manifestPath);
+  const reused = existsSync18(manifestPath);
   const accepted = reused ? loadCalibration(manifestPath) : prepareCalibration({
     specPath: inspected.task.selection.specPath,
     manifestPath,
@@ -10057,7 +10205,7 @@ function acceptAuthoringContractReview(options) {
     manifestSha256: accepted.manifestSha256,
     by: options.acceptedBy
   };
-  const receiptPath = join26(recordDir(options.root, options.name), `accepted-${inspected.reviewSha256}.json`);
+  const receiptPath = join25(recordDir(options.root, options.name), `accepted-${inspected.reviewSha256}.json`);
   noLinks2(receiptPath);
   writeFileSync8(receiptPath, encode(receipt), { flag: "wx", mode: 384 });
   return { accepted: true, reused, manifestPath: accepted.manifestPath, ready: accepted.ready, issues: accepted.issues, providerCalls: 0 };
@@ -10065,23 +10213,27 @@ function acceptAuthoringContractReview(options) {
 
 // packages/core/dist/improvement.js
 import { createHash as createHash13 } from "node:crypto";
-import { existsSync as existsSync20, rmSync as rmSync3, closeSync as closeSync2, constants as constants2, fstatSync as fstatSync2, lstatSync as lstatSync5, mkdirSync as mkdirSync10, openSync as openSync2, readSync as readSync2, writeFileSync as writeFileSync9 } from "node:fs";
-import { dirname as dirname9, join as join27, resolve as resolve18 } from "node:path";
+import { existsSync as existsSync19, rmSync as rmSync3, closeSync as closeSync2, constants as constants2, fstatSync as fstatSync2, lstatSync as lstatSync5, mkdirSync as mkdirSync10, openSync as openSync2, readSync as readSync2, writeFileSync as writeFileSync9 } from "node:fs";
+import { basename as basename8, dirname as dirname9, join as join26, resolve as resolve18 } from "node:path";
 
 // packages/core/dist/criterion-dimensions.js
 import { createHash as createHash12 } from "node:crypto";
 import { readFileSync as readFileSync21, realpathSync as realpathSync7, statSync as statSync12 } from "node:fs";
-import { basename as basename6, isAbsolute as isAbsolute11, relative as relative8, resolve as resolve17, sep as sep5 } from "node:path";
+import { basename as basename7, isAbsolute as isAbsolute11, relative as relative8, resolve as resolve17, sep as sep5 } from "node:path";
 var digest = (bytes) => createHash12("sha256").update(bytes).digest("hex");
+var MAX_ARTIFACT_BYTES2 = 64 * 1024 * 1024;
 function artifact(runDir, name) {
-  if (name !== basename6(name) || name === "." || name === "..")
+  if (name !== basename7(name) || name === "." || name === "..")
     throw new Error("artifact path is outside the run");
   const file = resolve17(runDir, name);
   const rel = relative8(realpathSync7(runDir), realpathSync7(file));
   if (isAbsolute11(rel) || rel === ".." || rel.startsWith(".." + sep5))
     throw new Error("artifact link is outside the run");
-  if (!statSync12(file).isFile() || statSync12(file).size > 8 * 1024 * 1024)
-    throw new Error("artifact is not a bounded regular file");
+  const info = statSync12(file);
+  if (!info.isFile())
+    throw new Error("artifact is not a regular file");
+  if (info.size > MAX_ARTIFACT_BYTES2)
+    throw new Error(`artifact has ${info.size} bytes, more than ${MAX_ARTIFACT_BYTES2}`);
   return readFileSync21(file);
 }
 var text2 = (bytes) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -10112,7 +10264,7 @@ function observedJudgment(runDir, results, spec, scenario, references, repetitio
   });
   if (saved.prompts[0] !== expected)
     throw new Error("bound judge prompt does not match this rubric and transcript");
-  const responseArtifact = basename6(judgeRawPath(runDir, scenario.id, results.mode, repIndexOf(transcripts[0]) ?? void 0));
+  const responseArtifact = basename7(judgeRawPath(runDir, scenario.id, results.mode, repIndexOf(transcripts[0]) ?? void 0));
   const responseBytes = read(runDir, responseArtifact);
   const raw = text2(responseBytes);
   let final = raw;
@@ -10150,11 +10302,21 @@ Your reply was not valid: ${JSON.stringify(validationError)}; reply with only th
 }
 
 // packages/core/dist/improvement.js
+var SizeLimitError = class extends Error {
+};
+var MAX_TEXT_BYTES = 1e5;
+var MAX_EVIDENCE_BYTES = 1048576;
+var MAX_REFERENCE_BYTES = 1e5;
+var MAX_FILE_BYTES2 = 64 * 1024 * 1024;
+var MAX_CASES = 300;
 var sha2 = (value) => createHash13("sha256").update(value).digest("hex");
 var stable = (value) => JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]])) : item);
 var bounded = (value, label) => {
-  if (typeof value !== "string" || !value.trim() || Buffer.byteLength(value) > 2e3 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(value))
+  if (typeof value !== "string" || !value.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(value))
     throw Error(`Invalid ${label}`);
+  const size = Buffer.byteLength(value);
+  if (size > MAX_TEXT_BYTES)
+    throw new SizeLimitError(`The text of ${label} has ${size} bytes; at most ${MAX_TEXT_BYTES} are possible. Put long material into a file beside the skill and name that file here`);
   return value;
 };
 function noLinks3(path) {
@@ -10175,8 +10337,10 @@ function boundedFile(path) {
   const fd = openSync2(path, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0) | (constants2.O_NONBLOCK ?? 0));
   try {
     const info = fstatSync2(fd);
-    if (!info.isFile() || info.size > 1024 * 1024)
-      throw Error("Improvement target must be a bounded regular file");
+    if (!info.isFile())
+      throw Error("Improvement target must be a regular file");
+    if (info.size > MAX_FILE_BYTES2)
+      throw new SizeLimitError(`${basename8(path)} has ${info.size} bytes; a file of a skill proposal may have at most ${MAX_FILE_BYTES2}. Split it into smaller files`);
     const buffer = Buffer.alloc(Number(info.size) + 1);
     let size = 0;
     while (size < buffer.length) {
@@ -10206,7 +10370,7 @@ function validateReference(value) {
     exactKeys2(ref, ref.inputIds === void 0 ? ["kind", "bundleId"] : ["kind", "bundleId", "inputIds"]);
     if (!digest2(ref.bundleId))
       throw Error("Invalid evidence context identity");
-    if (ref.inputIds !== void 0 && (!Array.isArray(ref.inputIds) || ref.inputIds.length < 1 || ref.inputIds.length > 16 || new Set(ref.inputIds).size !== ref.inputIds.length || ref.inputIds.some((id) => typeof id !== "string" || !/^(?:PRJ|TSK|DOC|RSC|DSN|ACT|EVD|PER)-[0-7][0-9A-HJKMNP-TV-Z]{25}(?![\s\S])/.test(id)))) {
+    if (ref.inputIds !== void 0 && (!Array.isArray(ref.inputIds) || ref.inputIds.length < 1 || ref.inputIds.length > 1e3 || new Set(ref.inputIds).size !== ref.inputIds.length || ref.inputIds.some((id) => typeof id !== "string" || !/^(?:PRJ|TSK|DOC|RSC|DSN|ACT|EVD|PER)-[0-7][0-9A-HJKMNP-TV-Z]{25}(?![\s\S])/.test(id)))) {
       throw Error("Invalid evidence input identity");
     }
   } else if (ref.kind === "producer") {
@@ -10244,20 +10408,20 @@ function validateStored(proposal, name, skillPath) {
     throw Error("Invalid improvement record or approval claim");
   for (const key of ["change", "appliesWhen", "doesNotApplyWhen", "reconsiderWhen"])
     bounded(proposal[key], key);
-  if (!/^[a-f0-9]{64}$/.test(proposal.evidence.excerptSha256) || !Number.isSafeInteger(proposal.evidence.bytes) || proposal.evidence.bytes < 1 || proposal.evidence.bytes > 24e3 || Buffer.byteLength(stable(proposal.evidence.reference) ?? "") > 4096)
+  if (!/^[a-f0-9]{64}$/.test(proposal.evidence.excerptSha256) || !Number.isSafeInteger(proposal.evidence.bytes) || proposal.evidence.bytes < 1 || proposal.evidence.bytes > MAX_EVIDENCE_BYTES || Buffer.byteLength(stable(proposal.evidence.reference) ?? "") > MAX_REFERENCE_BYTES)
     throw Error("Invalid improvement evidence");
   validateReference(proposal.evidence.reference);
 }
 function recordImprovementProposal(root, name, input) {
   const state = readAuthoring(root, name);
-  const skillPath = join27(state.skillDir, "SKILL.md");
+  const skillPath = join26(state.skillDir, "SKILL.md");
   const targetSha256 = sha2(boundedFile(skillPath));
-  if (!input.evidence || !/^[a-f0-9]{64}$/.test(input.evidence.excerptSha256) || !Number.isSafeInteger(input.evidence.bytes) || input.evidence.bytes < 1 || input.evidence.bytes > 24e3)
+  if (!input.evidence || !/^[a-f0-9]{64}$/.test(input.evidence.excerptSha256) || !Number.isSafeInteger(input.evidence.bytes) || input.evidence.bytes < 1 || input.evidence.bytes > MAX_EVIDENCE_BYTES)
     throw Error("Improvement requires bounded exact evidence identity");
   validateReference(input.evidence.reference);
   checkKey(input.evidence);
   const reference2 = stable(input.evidence.reference);
-  if (!reference2 || Buffer.byteLength(reference2) > 4096)
+  if (!reference2 || Buffer.byteLength(reference2) > MAX_REFERENCE_BYTES)
     throw Error("Evidence reference exceeds bound");
   const body = {
     schema: 1,
@@ -10280,10 +10444,10 @@ function recordImprovementProposal(root, name, input) {
     trainingEligible: false
   };
   const bytes = stable(body) + "\n", id = sha2(bytes);
-  const directory = join27(resolve18(root), ".skill-harness", "authoring", name, "improvements");
+  const directory = join26(resolve18(root), ".skill-harness", "authoring", name, "improvements");
   noLinks3(directory);
   mkdirSync10(directory, { recursive: true, mode: 448 });
-  const file = join27(directory, id + ".json");
+  const file = join26(directory, id + ".json");
   let status = "recorded";
   try {
     writeFileSync9(file, bytes, { flag: "wx", mode: 384 });
@@ -10306,12 +10470,12 @@ function recordImprovementProposal(root, name, input) {
 function inspectImprovementProposal(root, name, id) {
   if (!/^[a-f0-9]{64}$/.test(id))
     throw Error("Invalid improvement identity");
-  const state = readAuthoring(root, name), directory = join27(resolve18(root), ".skill-harness", "authoring", name, "improvements");
-  const bytes = boundedFile(join27(directory, id + ".json"));
+  const state = readAuthoring(root, name), directory = join26(resolve18(root), ".skill-harness", "authoring", name, "improvements");
+  const bytes = boundedFile(join26(directory, id + ".json"));
   if (sha2(bytes) !== id)
     throw Error("Improvement identity changed");
   const proposal = JSON.parse(bytes.toString("utf8"));
-  validateStored(proposal, name, join27(state.skillDir, "SKILL.md"));
+  validateStored(proposal, name, join26(state.skillDir, "SKILL.md"));
   return {
     id,
     name,
@@ -10329,13 +10493,13 @@ function need(ok) {
 }
 function selected(t) {
   const state = readAuthoring(t.root, t.name);
-  need(/^[a-f0-9]{64}$/.test(t.id) && state.skillDir === join27(resolve18(t.root), "skills", t.name));
-  const dir = join27(resolve18(t.root), ".skill-harness", "authoring", t.name);
-  const base = join27(dir, "improvements", t.id);
-  const target = join27(state.skillDir, "SKILL.md");
+  need(/^[a-f0-9]{64}$/.test(t.id) && state.skillDir === join26(resolve18(t.root), "skills", t.name));
+  const dir = join26(resolve18(t.root), ".skill-harness", "authoring", t.name);
+  const base = join26(dir, "improvements", t.id);
+  const target = join26(state.skillDir, "SKILL.md");
   noLinks3(base);
-  const candidate = join27(base, "skills", t.name, "SKILL.md");
-  const record = join27(base, "decision.json");
+  const candidate = join26(base, "skills", t.name, "SKILL.md");
+  const record = join26(base, "decision.json");
   return { dir, base, target, candidate, record };
 }
 function contents(t, source) {
@@ -10358,12 +10522,10 @@ function contents(t, source) {
     ""
   ].join("\n");
   need(!/[\p{Cf}\p{Cs}\p{Zl}\p{Zp}\x7f-\x9f]/u.test(addition));
-  const after = original.toString() + addition;
-  need(Buffer.byteLength(after) <= 1024 * 1024);
-  return { paths, addition, after, before: sha2(original), size: original.length };
+  return { paths, addition, after: original.toString() + addition, before: sha2(original), size: original.length };
 }
 function locked(t, run) {
-  const lock = join27(selected(t).dir, "apply.lock");
+  const lock = join26(selected(t).dir, "apply.lock");
   writeFileSync9(lock, String(process.pid), { mode: 384, flag: "wx" });
   try {
     return run();
@@ -10378,19 +10540,21 @@ function stageSkillTrial(t, source) {
     mkdirSync10(dirname9(paths.candidate), { recursive: true, mode: 448 });
     writeFileSync9(paths.candidate, after, { flag: "wx", mode: 384 });
     const seal = { id: t.id, candidate: sha2(after), frozen: Date.now() };
-    writeFileSync9(join27(paths.base, "seal.json"), stable(seal), { flag: "wx", mode: 384 });
+    writeFileSync9(join26(paths.base, "seal.json"), stable(seal), { flag: "wx", mode: 384 });
     return { directory: paths.base, ...seal };
   });
 }
 function trialInputs(t, source) {
   const { paths, after, before, size, addition } = contents(t, source);
-  need(!existsSync20(paths.record) && boundedFile(paths.candidate).equals(Buffer.from(after)));
-  const seal = JSON.parse(boundedFile(join27(paths.base, "seal.json")).toString());
+  need(!existsSync19(paths.record) && boundedFile(paths.candidate).equals(Buffer.from(after)));
+  const seal = JSON.parse(boundedFile(join26(paths.base, "seal.json")).toString());
   need(seal.id === t.id && seal.candidate === sha2(after) && Number.isSafeInteger(seal.frozen) && seal.frozen > 0);
-  const specPath = join27(paths.base, "specification.yaml");
+  const specPath = join26(paths.base, "specification.yaml");
   const raw = boundedFile(specPath);
   const spec = parseSpec(raw.toString(), specPath);
-  need(spec.skill === t.name && spec.scenarios.length <= 32 && spec.scenarios.some((s) => /^B/i.test(s.id)));
+  if (spec.scenarios.length > MAX_CASES)
+    throw new SizeLimitError(`The case file has ${spec.scenarios.length} cases; at most ${MAX_CASES} are possible, because every case starts up to four paid requests. Use a case file with fewer cases`);
+  need(spec.skill === t.name && spec.scenarios.some((s) => /^B/i.test(s.id)));
   for (const s of spec.scenarios) {
     need(/^[a-zA-Z0-9_-]+$/.test(s.id) && s.mode === "inline" && s.workspace === "none" && !s.extensions?.length && !s.fixture && !s.systemPromptFile && !s.judgeReferences?.length && !s.traceAssert && s.tools?.length === 0 && s.turns.length === 1 && !isPracticePrompt(s.turns[0]) && (s.reps ?? 1) === 1 && !/^\s*[@-]/.test(s.turns[0]) && !!s.assert?.output_matches?.length && Object.keys(s.assert).every((k) => k === "output_matches" || k === "output_excludes"));
   }
@@ -10404,8 +10568,8 @@ function planSkillPair(t, source) {
 }
 function unfinishedSkillPair(t) {
   const { base, record } = selected(t);
-  const pair = join27(base, "pair");
-  return !existsSync20(record) && existsSync20(pair) && !existsSync20(join27(pair, "complete"));
+  const pair = join26(base, "pair");
+  return !existsSync19(record) && existsSync19(pair) && !existsSync19(join26(pair, "complete"));
 }
 var stopReasons = {
   timeout: "Pi reported a process timeout.",
@@ -10422,7 +10586,7 @@ var stopReasons = {
   unknown: "No reliable outcome was available."
 };
 function skillPairNotice(plan, stop) {
-  const path = join27(plan.directory, "pair", "pending", "stop.json");
+  const path = join26(plan.directory, "pair", "pending", "stop.json");
   const generic = "Comparison incomplete. It may still be running. No adoption or automatic repeat.";
   try {
     noLinks3(path);
@@ -10450,14 +10614,14 @@ function matchesTrialCall(call, expected) {
 function compareSkillTrial(t, source) {
   const { paths, after, before, size, addition, seal, raw, spec } = trialInputs(t, source);
   const artifacts = [];
-  const pair = join27(paths.base, "pair");
-  const native = existsSync20(pair);
-  const folder = native ? join27(pair, "complete") : paths.base;
+  const pair = join26(paths.base, "pair");
+  const native = existsSync19(pair);
+  const folder = native ? join26(pair, "complete") : paths.base;
   if (native)
-    need(boundedFile(join27(folder, "inputs")).toString() === sha2(stable([seal, sha2(raw)])));
+    need(boundedFile(join26(folder, "inputs")).toString() === sha2(stable([seal, sha2(raw)])));
   function side(label, skill) {
-    const dir = join27(folder, label);
-    const data = boundedFile(join27(dir, "results.yaml"));
+    const dir = join26(folder, label);
+    const data = boundedFile(join26(dir, "results.yaml"));
     const run = validateResults(yaml.load(data.toString()));
     const at = Date.parse(run.timestamp);
     const subject = requestedSubject(run);
@@ -10488,7 +10652,7 @@ function compareSkillTrial(t, source) {
         need(panels?.length === 1 && panels[0].repetition === 0 && panels[0].recorded_verdict === row.judge_verdict && panels[0].judgments.length === 1 && row.metrics.judge_calls === 1);
         const judgment = panels[0].judgments[0];
         need(modelProfileKey(judgment.judge) === modelProfileKey(run.judge) && judgment.suspect === false && judgment.verdict === row.judge_verdict && !judgment.judgeRetries && judgment.calls?.length === 1 && matchesTrialCall(judgment.calls[0], run.judge));
-        const grade2 = observedJudgment(dir, run, spec, s, [], 0, judgment, (root, name) => boundedFile(join27(root, name)));
+        const grade2 = observedJudgment(dir, run, spec, s, [], 0, judgment, (root, name) => boundedFile(join26(root, name)));
         need(grade2.transcriptSha256 === sha2(text3));
         artifacts.push(grade2.inputSha256, grade2.responseSha256);
       }
@@ -10564,23 +10728,51 @@ function withdrawSkillTrial(t, receipt) {
 
 // packages/core/dist/diagnose.js
 import { createHash as createHash15 } from "node:crypto";
-import { existsSync as existsSync21, readFileSync as readFileSync23, realpathSync as realpathSync9 } from "node:fs";
+import { existsSync as existsSync20, readFileSync as readFileSync23, realpathSync as realpathSync9 } from "node:fs";
 import { dirname as dirname11, isAbsolute as isAbsolute13, relative as relative10, resolve as resolve20 } from "node:path";
 
 // packages/core/dist/saved-run.js
 import { createHash as createHash14 } from "node:crypto";
 import { lstatSync as lstatSync6, mkdirSync as mkdirSync11, readFileSync as readFileSync22, readdirSync as readdirSync11, realpathSync as realpathSync8, writeFileSync as writeFileSync10 } from "node:fs";
-import { basename as basename7, dirname as dirname10, isAbsolute as isAbsolute12, join as join28, relative as relative9, resolve as resolve19 } from "node:path";
+import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute12, join as join27, relative as relative9, resolve as resolve19 } from "node:path";
+var COPY_LIMITS = { depth: 64, entries: 1e5, fileBytes: 512 * 1024 * 1024, totalBytes: 4 * 1024 * 1024 * 1024 };
 
 // packages/core/dist/restamp.js
 import { createHash as createHash16 } from "node:crypto";
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { readFileSync as readFileSync24, renameSync as renameSync4, rmSync as rmSync4, writeFileSync as writeFileSync11 } from "node:fs";
-import { dirname as dirname12, join as join29, relative as relative11, resolve as resolve21 } from "node:path";
+import { dirname as dirname12, join as join28, relative as relative11, resolve as resolve21 } from "node:path";
+
+// packages/core/dist/util/exec.js
+import { existsSync as existsSync21 } from "node:fs";
+import { join as join29, delimiter as delimiter2 } from "node:path";
+var MAX_CAPTURE_BYTES = 64 * 1024 * 1024;
+async function exec(cmd, args, opts = {}) {
+  const stdout = new BoundedCapture(opts.maxStdoutBytes ?? MAX_CAPTURE_BYTES);
+  const stderr = new BoundedCapture(opts.maxStderrBytes ?? MAX_CAPTURE_BYTES);
+  const capture = (sink, name) => (chunk) => {
+    sink.push(chunk);
+    if (sink.truncated)
+      throw new ProcessOutputLimitError(`${name} capture exceeded ${sink.limit} bytes, so ${cmd} was stopped`);
+  };
+  const result = await runProcess(cmd, args, {
+    ...opts,
+    onStdout: capture(stdout, "stdout"),
+    onStderr: capture(stderr, "stderr")
+  });
+  if (result.error)
+    throw result.error;
+  return { stdout: stdout.text(), stderr: stderr.text(), code: result.code, observation: result.observation };
+}
+function onPath(bin) {
+  const dirs = (process.env.PATH ?? "").split(delimiter2);
+  const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+  return dirs.some((d) => d && exts.some((ext) => existsSync21(join29(d, bin + ext))));
+}
 
 // packages/core/dist/regate.js
 import { existsSync as existsSync22, readFileSync as readFileSync25, renameSync as renameSync5, writeFileSync as writeFileSync12 } from "node:fs";
-import { basename as basename8, join as join30 } from "node:path";
+import { basename as basename10, join as join30 } from "node:path";
 
 // packages/core/dist/spec-write.js
 import { createHash as createHash17 } from "node:crypto";
@@ -10709,21 +10901,34 @@ function taskEvaluationAdapter(adapter) {
 }
 
 // packages/adapters/dist/pi.js
-import { existsSync as existsSync23, mkdtempSync as mkdtempSync3, readFileSync as readFileSync27, statSync as statSync13 } from "node:fs";
+import { existsSync as existsSync23, mkdtempSync as mkdtempSync3, readFileSync as readFileSync27, rmSync as rmSync5, statSync as statSync13, writeFileSync as writeFileSync14 } from "node:fs";
 import { tmpdir as tmpdir2, homedir as homedir4 } from "node:os";
 import { createHash as createHash18 } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { join as join32, resolve as resolve22 } from "node:path";
 
 // packages/adapters/dist/pi-json.js
+var MAX_LINE_BYTES = 256 * 1024 * 1024;
+var MAX_RETAINED_BYTES = 256 * 1024 * 1024;
+var MAX_RECORDS = 1e6;
+var MAX_STREAM_BYTES = 64 * 1024 * 1024 * 1024;
 var SKIPPED_TYPE_RE = /^\s*\{\s*"type"\s*:\s*"(?:message_update|tool_execution_update)"/;
-var MAX_STDERR_CHARS = 8e3;
+var KIND_ONLY_RE = /^\s*\{\s*"type"\s*:\s*"(agent_start|turn_start|message_start|turn_end|agent_end)"/;
+var STDERR_BYTES_EACH = 64 * 1024;
+function isJson(line) {
+  try {
+    JSON.parse(line);
+    return true;
+  } catch {
+    return false;
+  }
+}
 async function runPiJson(opts) {
   const kept = [];
-  const stderr = new BoundedCapture(MAX_STDERR_CHARS);
-  const maxLine = opts.maxLineBytes ?? 8 * 1024 * 1024;
-  const maxRetained = opts.maxRetainedBytes ?? 16 * 1024 * 1024;
-  const maxRecords = opts.maxRecords ?? 5e4;
+  const stderr = new EndsCapture(STDERR_BYTES_EACH, "error output");
+  const maxLine = opts.maxLineBytes ?? MAX_LINE_BYTES;
+  const maxRetained = opts.maxRetainedBytes ?? MAX_RETAINED_BYTES;
+  const maxRecords = opts.maxRecords ?? MAX_RECORDS;
   for (const limit of [maxLine, maxRetained, maxRecords])
     if (!Number.isSafeInteger(limit) || limit < 1)
       throw new Error("Invalid Pi capture limit");
@@ -10732,7 +10937,7 @@ async function runPiJson(opts) {
   const keep = (line) => {
     const size = Buffer.byteLength(line, "utf8");
     if (retainedBytes + size > maxRetained || kept.length >= maxRecords)
-      throw new ProcessOutputLimitError("Pi retained JSON evidence limit exceeded");
+      throw new ProcessOutputLimitError(`Pi retained JSON evidence limit exceeded: one turn gave more than ${maxRetained} bytes or ${maxRecords} events, so Pi was stopped. Split the scenario into smaller ones.`);
     kept.push(line);
     retainedBytes += size;
   };
@@ -10751,7 +10956,8 @@ async function runPiJson(opts) {
         keep('{"type":"message_update"}');
       return;
     }
-    keep(line);
+    const kind = KIND_ONLY_RE.exec(line)?.[1];
+    keep(kind && isJson(line) ? `{"type":"${kind}"}` : line);
     if (providerFailure === null)
       providerFailure = providerFailureFromJsonLine(line);
   };
@@ -10759,7 +10965,7 @@ async function runPiJson(opts) {
   const append = (chunk) => {
     pending.push(chunk);
     if (pending.truncated)
-      throw new ProcessOutputLimitError("Pi JSON line byte limit exceeded");
+      throw new ProcessOutputLimitError(`Pi JSON line byte limit exceeded: one event has more than ${maxLine} bytes, so Pi was stopped. Let the scenario read smaller files.`);
   };
   const flush = () => {
     if (pending.bytes)
@@ -10769,9 +10975,10 @@ async function runPiJson(opts) {
   const result = await runProcess("pi", opts.args, {
     cwd: opts.cwd,
     env: opts.env,
+    stdin: opts.stdin,
     timeoutMs: opts.timeoutMs,
     signal: opts.signal,
-    maxOutputBytes: opts.maxOutputBytes,
+    maxOutputBytes: opts.maxOutputBytes ?? MAX_STREAM_BYTES,
     onStdout(chunk) {
       let start = 0, end;
       while ((end = chunk.indexOf(10, start)) >= 0) {
@@ -10916,7 +11123,7 @@ function trialContextFlags(prompt) {
   if (!prompt.trim() || /^\s*[@-]/.test(prompt))
     throw new Error("Paired tasks require a literal message");
   const filter = fileURLToPath(new URL("../../skill-harness/pair-context.mjs", import.meta.url));
-  if (createHash18("sha256").update(readFileSync27(filter)).digest("hex") !== "bd1dd7db28b17f42038562e919adda4d584f7c52fb8a73ed9e037b9662d252c1")
+  if (createHash18("sha256").update(readFileSync27(filter)).digest("hex") !== "aaeca42fd94afac59ff7a46205dd6d45422f341080a7e061f6eaeeb8d18fd9d4")
     throw new Error("Paired prompt filter unavailable");
   return [
     "--no-prompt-templates",
@@ -10925,6 +11132,23 @@ function trialContextFlags(prompt) {
     "--system-prompt",
     "You are an assistant in a controlled evaluation. No tools are available."
   ];
+}
+var LINE_ROOM = process.platform === "win32" ? 3e4 : 12e4;
+var lineLength = (args) => args.reduce((sum, arg) => sum + Buffer.byteLength(arg) + (arg.match(/["\\]/g)?.length ?? 0) + 3, 0);
+async function withMessage(args, message, start) {
+  if (!/^[@-]/.test(message) && lineLength([...args, message]) <= LINE_ROOM)
+    return start([...args, "-p", message]);
+  const append = args.indexOf("--append-system-prompt") + 1;
+  if (!append || lineLength(args) <= LINE_ROOM)
+    return start([...args, "-p"], message);
+  const dir = mkdtempSync3(join32(tmpdir2(), "sc-pi-prompt-"));
+  try {
+    const file = join32(dir, "append.md");
+    writeFileSync14(file, args[append], { mode: 384 });
+    return await start([...args.slice(0, append), file, ...args.slice(append + 1), "-p"], message);
+  } finally {
+    rmSync5(dir, { recursive: true, force: true });
+  }
 }
 function subjectVersionFailure(version, expected) {
   return piQualificationFailure(version) ?? (expected !== void 0 && version !== expected ? `Pi ${version ?? "unknown"} differs from the run's recorded Pi ${expected ?? "unknown"}; execution refused before spawn` : null);
@@ -11031,14 +11255,14 @@ var piAdapter = {
     const session = total === 1 ? null : mkdtempSync3(join32(tmpdir2(), "sc-pi-session-"));
     for (let i = 0; i < total; i++) {
       const turnFlags = session === null ? ["--no-session"] : i === 0 ? ["--session-dir", session] : ["--session-dir", session, "-c"];
-      const args = [...flags, ...common2, ...turnFlags, "-p", req.turns[i]];
+      const args = [...flags, ...common2, ...turnFlags];
       const piVersion = await this.version({ cwd: req.cwd, env });
       const failure = subjectVersionFailure(piVersion, expectedPiVersion);
       if (failure)
         return withProviderFailure(withExecutionFailure(parts.join("\n"), failure), providerFailure);
       if (expectedPiVersion === void 0)
         expectedPiVersion = piVersion;
-      const r = await exec("pi", args, { cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS, env });
+      const r = await withMessage(args, req.turns[i], (args2, stdin) => exec("pi", args2, { cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS, env, ...stdin === void 0 ? {} : { stdin } }));
       parts.push(header(i + 1, total, req.turns[i]));
       parts.push(`<<< ASSISTANT:
 ${r.stdout.trim()}
@@ -11092,15 +11316,16 @@ ${r.stderr.trim()}
     let executionFailure = null;
     for (let i = 0; i < total; i++) {
       const turnFlags = session === null ? ["--no-session"] : i === 0 ? ["--session-dir", session] : ["--session-dir", session, "-c"];
-      const args = [...flags, ...common2, "--mode", "json", ...turnFlags, "-p", req.turns[i]];
+      const args = [...flags, ...common2, "--mode", "json", ...turnFlags];
       const piVersion = await this.version({ cwd: req.cwd, env });
       executionFailure = subjectVersionFailure(piVersion, expectedPiVersion);
       if (executionFailure)
         break;
       if (expectedPiVersion === void 0)
         expectedPiVersion = piVersion;
-      const r = await runPiJson({
-        args,
+      const r = await withMessage(args, req.turns[i], (args2, stdin) => runPiJson({
+        args: args2,
+        stdin,
         cwd: req.cwd,
         timeoutMs: PI_TIMEOUT_MS,
         piVersion,
@@ -11111,7 +11336,7 @@ ${r.stderr.trim()}
         turn: i,
         homeDir: homedir4(),
         env
-      });
+      }));
       if (r.trace.final_status !== void 0 && (r.trace.final_status !== "complete" || r.trace.capture_errors?.length || r.code !== 0)) {
         executionFailure = `Pi ${piVersion} turn ${i + 1}/${total}: final delivery ${r.trace.final_status} (exit ${r.code}); ${r.trace.capture_errors?.join("; ") || "successful process completion was not established"}`;
       }
@@ -11162,12 +11387,11 @@ ${r.stderr.trim()}
       req.model.model,
       ...req.model.thinking ? ["--thinking", req.model.thinking] : [],
       "--mode",
-      "json",
-      "-p",
-      req.prompt
+      "json"
     ];
-    const result = await runPiJson({
-      args,
+    const result = await withMessage(args, req.prompt, (args2, stdin) => runPiJson({
+      args: args2,
+      stdin,
       cwd: req.cwd,
       timeoutMs: PI_TIMEOUT_MS,
       piVersion: version,
@@ -11177,7 +11401,7 @@ ${r.stderr.trim()}
       rep: 0,
       turn: 0,
       homeDir: homedir4()
-    });
+    }));
     const complete = result.code === 0 && result.isComplete && result.trace.final_status === "complete";
     const errDetail = result.providerFailure ? `[judge error: provider failure \u2014 ${result.providerFailure}]` : `[judge error: Pi final delivery ${result.trace.final_status}; exit ${result.code}] ${result.stderr.trim()}`;
     return {
@@ -11204,11 +11428,9 @@ ${r.stderr.trim()}
       req.model.provider,
       "--model",
       req.model.model,
-      ...req.model.thinking ? ["--thinking", req.model.thinking] : [],
-      "-p",
-      req.prompt
+      ...req.model.thinking ? ["--thinking", req.model.thinking] : []
     ];
-    const r = await exec("pi", args, { cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS });
+    const r = await withMessage(args, req.prompt, (args2, stdin) => exec("pi", args2, { cwd: req.cwd, timeoutMs: PI_TIMEOUT_MS, ...stdin === void 0 ? {} : { stdin } }));
     if (r.code !== 0 || r.stdout.trim().length === 0 && r.stderr.trim()) {
       return `[judge error: pi exited ${r.code}] ${r.stderr.trim()}`;
     }
@@ -11296,6 +11518,7 @@ function gradeScriptPath(assetsDir) {
 function readBody(req) {
   return new Promise((resolve28) => {
     let b = "";
+    req.setEncoding("utf8");
     req.on("data", (c) => b += c);
     req.on("end", () => resolve28(b));
   });
@@ -11540,7 +11763,7 @@ function tryOpen(url, cmd) {
 
 // packages/pi-extension/src/runner.ts
 import { existsSync as existsSync25 } from "node:fs";
-import { basename as basename9, dirname as dirname15, join as join35, resolve as resolve23 } from "node:path";
+import { basename as basename11, dirname as dirname15, join as join35, resolve as resolve23 } from "node:path";
 function resolveSkillDir(cwd, arg) {
   if (arg) {
     const dir2 = resolve23(cwd, arg);
@@ -11567,7 +11790,7 @@ function resolveSkillLocation(cwd, arg, specsRoot) {
     if (arg || parent === skillDir) throw new Error(`no SKILL.md found at ${skillDir}`);
     skillDir = parent;
   }
-  const specPath = join35(resolve23(cwd, specsRoot), basename9(skillDir), "tests", "specification.yaml");
+  const specPath = join35(resolve23(cwd, specsRoot), basename11(skillDir), "tests", "specification.yaml");
   const localSpec = join35(skillDir, "tests", "specification.yaml");
   if (existsSync25(localSpec)) throw new Error("specification.yaml exists in the skill; --specs must not select a second specification");
   if (!existsSync25(specPath)) throw new Error(`no tests/specification.yaml found at ${specPath}`);
@@ -11625,7 +11848,7 @@ async function runViaExtension(opts) {
       const specScenario = specById.get(v.id);
       const rawScenario = resultById.get(v.id);
       const repDetail = rawScenario?.rep_judgments?.flatMap((panel) => panel.judgments ?? []).filter((j) => j.verdict !== "PASS").map((j) => j.reason?.trim()).filter((r) => Boolean(r));
-      const uniqueDetail = repDetail ? [...new Set(repDetail)].slice(0, 2).join("; ") : "";
+      const uniqueDetail = repDetail ? [...new Set(repDetail)].join("; ") : "";
       const baseReason = rawScenario?.judge_reason?.trim() || rawScenario?.note?.trim() || "";
       const observed = v.verdict !== "PASS" ? [baseReason, uniqueDetail && !baseReason.includes(uniqueDetail) ? uniqueDetail : ""].filter(Boolean).join(" \u2014 ") || `Verdict ${v.verdict}` : void 0;
       return {
@@ -11965,9 +12188,8 @@ var specification_v1_schema_default = {
         judge_context: {
           type: "string",
           minLength: 1,
-          maxLength: 65536,
           pattern: "\\S",
-          description: "Explicit author-supplied reference text for the judge only. The runtime also enforces at most 65536 UTF-8 bytes. Not a file path; no files are loaded. Changes stale the rubric only."
+          description: "Explicit author-supplied reference text for the judge only. At most 4194304 UTF-8 bytes. Not a file path; no files are loaded. Changes stale the rubric only."
         },
         criterion_dimensions: {
           type: "array",
@@ -11982,10 +12204,9 @@ var specification_v1_schema_default = {
         judge_references: {
           type: "array",
           minItems: 1,
-          maxItems: 16,
           uniqueItems: true,
           items: { type: "string", minLength: 1 },
-          description: "Explicit relative POSIX files below the specification directory, judge-only, collectively at most 65536 UTF-8 bytes. Runtime rejects traversal, escaping symlinks and binary data."
+          description: "Explicit relative POSIX files below the specification directory, judge-only, together at most 4194304 bytes. Runtime rejects traversal, escaping symlinks and binary data."
         },
         covers: {
           type: "array",
@@ -12152,14 +12373,16 @@ function stringEnum(values, options = {}) {
 // packages/pi-extension/src/activation.ts
 import { realpathSync as realpathSync10 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { basename as basename10, isAbsolute as isAbsolute14, resolve as resolve24 } from "node:path";
+import { basename as basename12, isAbsolute as isAbsolute14, resolve as resolve24 } from "node:path";
 var HARNESS_TOOL_NAMES = ["skill_author", "skill_improvement", "skill_check_run"];
 var PROMPT_TRIGGER = /\b(?:skill_author|skill_check_run|skill_improvement|skill-harness|skills?|SKILL\.md|specification\.yaml)\b/i;
 var SKILL_BLOCK = /^<skill name="([^"]+)" location="[^"]*">\n[\s\S]*?\n<\/skill>(?:\n\n([\s\S]+))?$/;
+var SKILL_COMMAND = /^\/skill:(\S+)(?:\s+([\s\S]+))?$/;
 var SKILL_FILES = /* @__PURE__ */ new Set(["SKILL.md", "specification.yaml"]);
+var OWN_SKILL = /[\\/]skill-harness[\\/]SKILL\.md$/i;
 function promptWantsHarness(prompt) {
   if (typeof prompt !== "string") return false;
-  const block = SKILL_BLOCK.exec(prompt);
+  const block = SKILL_BLOCK.exec(prompt) ?? SKILL_COMMAND.exec(prompt);
   if (block) return block[1] === "skill-harness" || PROMPT_TRIGGER.test(block[2] ?? "");
   return PROMPT_TRIGGER.test(prompt);
 }
@@ -12179,10 +12402,10 @@ function toolResultWantsHarness(event, cwd, harnessSkillFiles) {
   const own = new Set(harnessSkillFiles.map((file) => absolute(file, cwd)));
   switch (event.toolName) {
     case "read":
-      return path !== void 0 && own.has(absolute(path, cwd));
+      return path !== void 0 && (OWN_SKILL.test(path) || own.has(absolute(path, cwd)));
     case "edit":
     case "write":
-      return path !== void 0 && SKILL_FILES.has(basename10(path));
+      return path !== void 0 && SKILL_FILES.has(basename12(path));
     case "bash": {
       const command = typeof input.command === "string" ? input.command : "";
       return /\bskill-harness\b/.test(command) || harnessSkillFiles.some((file) => command.includes(file));
@@ -12219,6 +12442,9 @@ function registerHarnessActivation(pi, harnessSkillFiles) {
   });
   pi.on("before_agent_start", (event) => {
     if (eager() || promptWantsHarness(event?.prompt)) activate();
+  });
+  pi.on("input", (event) => {
+    if (event.streamingBehavior && promptWantsHarness(event.text)) activate();
   });
   pi.on("tool_result", (event, ctx) => {
     if (toolResultWantsHarness(event, ctx?.cwd ?? process.cwd(), harnessSkillFiles)) activate();
@@ -12295,7 +12521,7 @@ function labelSummary(selected2, summary, obligations) {
   const pass = selected2.controls.filter((control) => control.expected === "PASS").length;
   const short = (value) => {
     const line = value.replace(/\s+/g, " ").trim();
-    return line.length > 180 ? `${line.slice(0, 177)}\u2026` : line;
+    return line.length > 180 ? `${firstChars(line, 177)}\u2026` : line;
   };
   return [
     `Proposed labels: ${pass} PASS, ${selected2.controls.length - pass} FAIL.`,
@@ -12439,7 +12665,8 @@ function assertTraceBinding(controlId, trace) {
 var skillAuthorTool = {
   name: "skill_author",
   label: "Develop skill",
-  exposure: "deferred",
+  // Not "deferred": Pi's tool_search would bring it into work that has nothing to do with skills (activation.ts).
+  exposure: "direct",
   defaultActive: false,
   description: "Read the installed evaluation schema and example with action reference (no name/project/model needed). Create or resume a Pi skill project from an idea, collect one necessary answer, validate a complete skill/eval draft, and safely apply it. The current Pi model authors content; this tool makes no model calls. Generated skills require Pi only, with an optional separate pi-daddy wrapper.",
   promptGuidelines: [
@@ -12609,9 +12836,15 @@ var skillAuthorTool = {
       default:
         throw new Error("Unknown authoring action");
     }
-    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result };
+    return { content: [{ type: "text", text: JSON.stringify(eachTextOnce(result), null, 2) }], details: result };
   }
 };
+function eachTextOnce(result) {
+  const draft = result?.state?.draft;
+  if (!draft) return result;
+  const { files: _files, ...data } = draft.data;
+  return { ...result, state: { ...result.state, draft: { digest: draft.digest, data } } };
+}
 function registerAuthoring(pi) {
   pi.registerTool(skillAuthorTool);
 }
@@ -13107,7 +13340,7 @@ import { resolve as resolve27 } from "node:path";
 import { Type as Type5 } from "typebox";
 
 // packages/pi-extension/src/pair.ts
-import { existsSync as existsSync28, mkdirSync as mkdirSync12, renameSync as renameSync7, writeFileSync as writeFileSync14 } from "node:fs";
+import { existsSync as existsSync28, mkdirSync as mkdirSync12, renameSync as renameSync7, writeFileSync as writeFileSync15 } from "node:fs";
 import { join as join38 } from "node:path";
 function check(valid) {
   if (!valid) throw new ProcessControlError("aborted", "Comparison no longer available");
@@ -13254,7 +13487,7 @@ async function runPair(ctx, dashboard, judgeToken, refresh, signal, pi = getAdap
       renameSync7(result.runDir, join38(pending, side));
     }
     await live();
-    writeFileSync14(join38(pending, "inputs"), plan.key, { flag: "wx", mode: 384 });
+    writeFileSync15(join38(pending, "inputs"), plan.key, { flag: "wx", mode: 384 });
     renameSync7(pending, join38(root, "complete"));
     ctx.ui.notify("Both evaluations are saved. Review the evidence separately. Original skill unchanged.");
   })).catch(async (error) => {
@@ -13295,19 +13528,20 @@ function reviewEvidence(evidence) {
   ].filter(Boolean).join("\n");
 }
 var sha3 = (text3) => createHash22("sha256").update(text3).digest("hex");
+var EVIDENCE_BYTES = [1048576, 24e3];
 var reference = Type5.Union([
   Type5.Object(
     {
       kind: Type5.Literal("context"),
-      bundleId: Type5.String({ maxLength: 256 }),
-      inputIds: Type5.Optional(Type5.Array(Type5.String({ maxLength: 512 }), { maxItems: 16 }))
+      bundleId: Type5.String(),
+      inputIds: Type5.Optional(Type5.Array(Type5.String()))
     },
     { additionalProperties: false }
   ),
   Type5.Object(
     {
       kind: Type5.Literal("producer"),
-      registrationId: Type5.String({ maxLength: 256 }),
+      registrationId: Type5.String(),
       part: stringEnum(["final", "partial", "manifest"])
     },
     { additionalProperties: false }
@@ -13345,7 +13579,7 @@ function registerImprovement(pi, dashboard) {
       if (event === "session_start") privateHere = false;
       epoch++;
     });
-  async function resolveSource(ctx, reference2, signal, ownerEpoch, contextKey) {
+  async function resolveSource(ctx, reference2, signal, ownerEpoch, contextKey, maxBytes = EVIDENCE_BYTES[0]) {
     const sessionId = ctx.sessionManager?.getSessionId(), cwd = realpathSync11(ctx.cwd), model = JSON.stringify(ctx.model);
     if (!sessionId || !pi.events?.emit)
       throw Error("Current owner and optional Bookie resolver are required");
@@ -13361,7 +13595,7 @@ function registerImprovement(pi, dashboard) {
         done(value);
       };
       const abort = () => finish2({ ok: false, status: "unavailable" });
-      const timer = setTimeout(abort, 1500);
+      const timer = setTimeout(() => finish2({ ok: false, status: "late" }), 1500);
       if (signal?.aborted) {
         abort();
         return;
@@ -13376,17 +13610,17 @@ function registerImprovement(pi, dashboard) {
           reference: reference2,
           pinContext: true,
           ...contextKey ? { contextKey } : {},
-          maxBytes: 24e3,
+          maxBytes,
           reply: finish2
         });
       } catch {
         abort();
       }
     });
-    if (!current() || receipt?.version !== 1 || receipt.requestId !== requestId || receipt.sessionId !== sessionId || receipt.cwd !== cwd || receipt.ok !== true || receipt.result?.status !== "resolved" || receipt.result.complete !== true || receipt.result.truncated !== false || typeof receipt.result.excerpt !== "string" || !receipt.result.excerpt || Buffer.byteLength(receipt.result.excerpt) > 24e3 || typeof receipt.assertCurrent !== "function")
-      throw Error(
-        "Selected improvement evidence is unavailable, incomplete or unauthorized; no change made"
-      );
+    if (receipt?.ok === false && receipt.status === "incomplete" && maxBytes > EVIDENCE_BYTES[1] && current())
+      return resolveSource(ctx, reference2, signal, ownerEpoch, contextKey, EVIDENCE_BYTES[1]);
+    if (!current() || receipt?.version !== 1 || receipt.requestId !== requestId || receipt.sessionId !== sessionId || receipt.cwd !== cwd || receipt.ok !== true || receipt.result?.status !== "resolved" || receipt.result.complete !== true || receipt.result.truncated !== false || typeof receipt.result.excerpt !== "string" || !receipt.result.excerpt || Buffer.byteLength(receipt.result.excerpt) > maxBytes || typeof receipt.assertCurrent !== "function")
+      throw receipt?.ok === true && receipt.result?.truncated === true ? new SizeLimitError(`The selected source has more than ${maxBytes} bytes, the most that can be taken at once. Select single notes with inputIds, or a shorter report; no change made`) : Error(receipt?.status === "late" ? "Bookie did not answer within 1.5 seconds; no change made. If it is installed, try again or select fewer notes with inputIds" : "Selected improvement evidence is unavailable, incomplete or unauthorized; no change made");
     await receipt.assertCurrent();
     if (!current()) throw Error("Improvement owner changed; no change made");
     if (contextKey && contextKey !== receipt.contextKey) throw Error("Changed source identity");
@@ -13395,7 +13629,8 @@ function registerImprovement(pi, dashboard) {
   pi.registerTool({
     name: "skill_improvement",
     label: "Propose skill improvement",
-    exposure: "deferred",
+    // Not "deferred", like skill_author (activation.ts).
+    exposure: "direct",
     defaultActive: false,
     description: "Propose guidance for an existing skill_author project using one authorized Bookie reference. After checked Harvest practice, use practice with only name and context reference to confirm a fixed draft. Otherwise propose a change, conditions, exclusions and review trigger. Compare and explicitly adopt separately. Without Bookie use skill_author.",
     promptGuidelines: [
@@ -13408,10 +13643,10 @@ function registerImprovement(pi, dashboard) {
         root: Type5.Optional(Type5.String()),
         id: Type5.Optional(Type5.String()),
         reference: Type5.Optional(reference),
-        change: Type5.Optional(Type5.String({ maxLength: 2e3 })),
-        appliesWhen: Type5.Optional(Type5.String({ maxLength: 2e3 })),
-        doesNotApplyWhen: Type5.Optional(Type5.String({ maxLength: 2e3 })),
-        reconsiderWhen: Type5.Optional(Type5.String({ maxLength: 2e3 }))
+        change: Type5.Optional(Type5.String()),
+        appliesWhen: Type5.Optional(Type5.String()),
+        doesNotApplyWhen: Type5.Optional(Type5.String()),
+        reconsiderWhen: Type5.Optional(Type5.String())
       },
       { additionalProperties: false }
     ),
@@ -13535,9 +13770,9 @@ function registerImprovement(pi, dashboard) {
       current();
       decideSkillTrial(t, final, review.binding.receipt, adopt ? "adopt" : "reject");
       ui.notify(adopt ? "Adopted for this project. To restore use /skill-harness trial undo " + name + " " + id : "Rejected. Original skill unchanged.");
-    } catch {
+    } catch (error) {
       if (token === epoch && !signal?.aborted && ctx.ui === ui)
-        ui.notify(pair ? "Comparison held. Check the active model, separate judge, case file, permissions and any unfinished pair. No automatic repeat." : "Skill trial unavailable. Check project trust, the original file and both runs, including transcripts, model records and judge files.", "warning");
+        ui.notify(error instanceof SizeLimitError ? error.message + "." : pair ? "Comparison held. Check the active model, separate judge, case file, permissions and any unfinished pair. No automatic repeat." : "Skill trial unavailable. Check project trust, the original file and both runs, including transcripts, model records and judge files.", "warning");
     }
   };
 }
@@ -13545,8 +13780,8 @@ function registerImprovement(pi, dashboard) {
 // packages/pi-extension/src/index.ts
 function index_default(pi) {
   const moduleDir = dirname18(fileURLToPath3(import.meta.url));
-  const assetsDir = basename11(dirname18(moduleDir)) === "skill-harness" ? join39(moduleDir, "..", "assets") : join39(moduleDir, "..", "..", "..", "assets");
-  const packageRoot = basename11(dirname18(moduleDir)) === "skill-harness" ? join39(moduleDir, "..") : join39(moduleDir, "..", "..", "..");
+  const assetsDir = basename13(dirname18(moduleDir)) === "skill-harness" ? join39(moduleDir, "..", "assets") : join39(moduleDir, "..", "..", "..", "assets");
+  const packageRoot = basename13(dirname18(moduleDir)) === "skill-harness" ? join39(moduleDir, "..") : join39(moduleDir, "..", "..", "..");
   let loadedVersion;
   try {
     const manifest = JSON.parse(readFileSync30(join39(packageRoot, "package.json"), "utf8"));

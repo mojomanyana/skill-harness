@@ -10,7 +10,8 @@ import { runSkillModel } from "../src/run.js";
 import { regradeRun } from "../src/regrade.js";
 import { regateRun } from "../src/regate.js";
 import { loadSpec, type Spec } from "../src/spec.js";
-import { tracePath, transcriptPath, preserveTranscript } from "../src/results.js";
+import { tracePath, transcriptPath, preserveTranscript, readResults } from "../src/results.js";
+import { runSummaryLines } from "../src/run-summary.js";
 import type { HarnessAdapter } from "../src/adapters/types.js";
 
 const subject = { provider: "fixture", model: "subject" };
@@ -68,14 +69,41 @@ describe("judge execution evidence", () => {
     expect(executionFacts([trace({ tool_calls: null as never })], identity, { source: "live" }).status).toBe("invalid");
   });
 
+  const calls = (length: number, path = "release-v2.txt") => trace({ tool_calls: Array.from({ length }, (_, i) => ({ ...trace().tool_calls[0], args: { path }, id: `c${i}`, issueIndex: i, completionIndex: i })) });
+
   it("bounds projection and refuses absence claims for incomplete or legacy capture", () => {
-    const base = trace();
-    const t = trace({ tool_calls: Array.from({ length: 40 }, (_, i) => ({ ...base.tool_calls[0], id: `c${i}`, issueIndex: i, completionIndex: i })) });
-    const facts = executionFacts([t], identity, { source: "live" });
-    expect(facts).toMatchObject({ observedCalls: 40, omittedCalls: 8, coverage: "partial" });
-    expect(facts.calls).toHaveLength(32);
+    const path = `docs/${"long-folder-name/".repeat(40)}notes.md`;
+    expect(executionFacts([calls(400, path)], identity, { source: "live" })).toMatchObject({ observedCalls: 400, omittedCalls: 0, coverage: "complete", calls: { 399: { path } } });
+    const facts = executionFacts([calls(1_040)], identity, { source: "live" });
+    expect(facts).toMatchObject({ observedCalls: 1_040, omittedCalls: 40, coverage: "partial", reason: "Only the first 1000 of 1040 tool calls are listed. The others may include relevant actions." });
+    expect(facts.calls).toHaveLength(1_000);
     expect(executionFacts([trace({ final_status: undefined })], identity, { source: "live" }).coverage).toBe("partial");
+    expect(executionFacts([trace({ tool_calls: calls(1_040).tool_calls, capture_errors: ["lost event"] })], identity, { source: "live" }).reason)
+      .toMatch(/^The record of this run is incomplete.* Only the first 1000 of 1040 tool calls are listed\./);
     expect(executionFacts([trace({ capture_errors: ["lost event"] })], identity, { source: "live" }).coverage).toBe("partial");
+  });
+
+  it("a judge that saw only a part says so in its result, also when it passes", async () => {
+    const c = corpus(), f = fake();
+    f.adapter.runStructured = async () => ({ transcript, traces: [calls(1_040)] });
+    const { results, runDir } = await run(c, f);
+    const reason = "Only the first 1000 of 1040 tool calls are listed. The others may include relevant actions.";
+    expect(results.scenarios[0].judge_verdict).toBe("PASS");
+    expect(readResults(runDir).scenarios[0].rep_judgments![0].judgments[0].input!.not_shown).toEqual([reason]);
+    expect(runSummaryLines(results).join("\n")).toContain(`R1: the judge saw only a part. ${reason}`);
+    const whole = await run(corpus(), fake());
+    expect(whole.results.scenarios[0].rep_judgments![0].judgments[0].input).not.toHaveProperty("not_shown");
+    expect(runSummaryLines(whole.results).join("\n")).not.toContain("only a part");
+  });
+
+  it("a long error of the judge names the file that holds all of it", async () => {
+    const c = corpus(), f = fake(), error = `[judge error: ${"a line of the stack ".repeat(500)}429]`;
+    f.adapter.judge = async () => error;
+    f.adapter.judgeStructured = undefined;
+    const { results, runDir } = await run(c, f);
+    const file = /left out; the whole answer is in (\S+)\)/.exec(results.scenarios[0].judge_reason)?.[1];
+    expect(file).toMatch(/^R1\..*\.judge\.txt$/);
+    expect(readFileSync(join(runDir, file!), "utf8")).toBe(error);
   });
 
   it("run and regrade share bound facts, preserve exact judge inputs and reject mutated evidence before calls", async () => {

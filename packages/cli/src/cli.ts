@@ -18,7 +18,7 @@ import {
   regateRun,
   specPathForRunDir,
   collectLift,
-  collectReport,
+  collectReport, judgedInPart,
   collectStability, boundaryCells, stabilityNote, PATH_LEGEND,
   restampSkill,
   computeCoverage, formatCoverage,
@@ -369,6 +369,7 @@ export async function cmdGrade(args: Args, adapterOverride?: HarnessAdapter): Pr
   });
   for (const s of results.scenarios) {
     console.log(`  ${s.id} → ${s.judge_verdict}: ${s.judge_reason}`);
+    if (judgedInPart(s)) console.log(`     ${judgedInPart(s)}`);
   }
   const g = results.effective_grade;
   console.log(`\n  re-graded with ${judge.provider}:${judge.model} → ${g.letter} (${g.pct}%) ${g.ship ? "SHIP" : "NOT READY"}`);
@@ -437,6 +438,8 @@ export async function cmdRegate(args: Args, adapterOverride?: HarnessAdapter): P
     console.log(`\n${results.skill} · ${results.model}`);
     for (const c of changes) {
       console.log(`  ${c.id}: ${c.from} → ${c.to}  (gate ${c.gate}${c.judged ? ", re-judged from the saved transcript" : ", no judge call"})`);
+      const part = c.judged ? judgedInPart(results.scenarios.find((s) => s.id === c.id)!) : "";
+      if (part) console.log(`     ${part}`);
     }
     if (changes.length === 0) console.log("  (no verdict changed)");
     console.log(`  → ${g.letter} (${g.pct}%) ${g.passed}/${g.total} ${g.ship ? "SHIP" : "NOT READY"}`);

@@ -163,7 +163,7 @@ export async function runViaExtension(opts: {
       .filter((j) => j.verdict !== "PASS")
       .map((j) => j.reason?.trim())
       .filter((r): r is string => Boolean(r));
-    const uniqueDetail = repDetail ? [...new Set(repDetail)].slice(0, 2).join("; ") : "";
+    const uniqueDetail = repDetail ? [...new Set(repDetail)].join("; ") : "";
     const baseReason = rawScenario?.judge_reason?.trim() || rawScenario?.note?.trim() || "";
     const observed = v.verdict !== "PASS"
       ? ([baseReason, uniqueDetail && !baseReason.includes(uniqueDetail) ? uniqueDetail : ""].filter(Boolean).join(" — ") || `Verdict ${v.verdict}`)
