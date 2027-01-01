@@ -26,6 +26,15 @@ export const STAGED_DIFF_HEADING = "=== STAGED DIFF ===";
 const TEST_OUTPUT_FOR_JUDGE = 100_000;
 
 /**
+ * A saved file of a run as the harness wrote it. Git or an editor on Windows can give
+ * the whole file CRLF. In a file that also has LF, a CRLF belongs to the answer or
+ * to the changed file, and stays.
+ */
+export function savedText(text: string): string {
+  return /(?:^|[^\r])\n/.test(text) ? text : text.replaceAll("\r\n", "\n");
+}
+
+/**
  * The transcript as the judge gets it. Tests can print more than any judge can read,
  * and then a paid answer could never be graded: of such an output only both ends are
  * shown. The saved transcript keeps all of it, and the result says what was left out.
@@ -51,7 +60,8 @@ const FAILED_CHECK_RE = /^ {2}(?:staged diff|vitest run|post_test|diff_contains|
  * The checks of a seeded case outrank the judge: `run` does not ask it when one of
  * them failed, and no later `grade` may turn that into a PASS.
  */
-export function failedCheck(transcript: string): { verdict: "ERROR" | "FAIL"; reason: string } | null {
+export function failedCheck(saved: string): { verdict: "ERROR" | "FAIL"; reason: string } | null {
+  const transcript = saved.replaceAll("\r\n", "\n");
   const diffAt = transcript.lastIndexOf(`\n${STAGED_DIFF_HEADING}\n`), to = diffAt < 0 ? transcript.length : diffAt;
   const from = transcript.lastIndexOf("\n=== SEEDED GATES ===\n", to);
   if (from < 0) return null;

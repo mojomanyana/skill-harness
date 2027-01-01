@@ -9,6 +9,7 @@
 - When the judge saw only a part of a run, the result says so beside the verdict, also when the scenario passed. You see it in the scorecard, after `grade` and `regate`, and on the review page.
 - Tests of a model's code that hang or print without end, and a change above 64 MiB, cost the verdict of that one case. Its answer stays saved. Before, it could end the whole evaluation.
 - `grade` keeps the FAIL or ERROR of a case whose own checks (`assert`) failed or could not run, and does not ask the judge about it. Before, a PASS of the judge could replace it and lead to SHIP.
+- A saved run whose files got Windows line ends, for example from Git, keeps its verdicts in `grade` and `regate`. Before, the judge could be asked about a case whose own checks had failed, or the whole run was refused.
 - A run that prints a lot or looks at pictures no longer stops the whole evaluation.
 - A task or a judge prompt that starts with "-" or "@" reaches the model. Before, Pi took it for an option or a file and the run failed.
 - Saved traces keep long arguments of tool calls, so a check of a long handoff no longer fails because the trace was cut.

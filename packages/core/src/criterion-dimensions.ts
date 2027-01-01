@@ -4,7 +4,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import type { CriterionDimension, Scenario, Spec } from "./spec.js";
 import { readResults, findTranscriptFiles, judgeRawPath, repIndexOf, type Judgment, type ResultsFile, type ScenarioResult } from "./results.js";
-import { buildJudgePrompt, parseStructuredJudgeReply, resolveJudgeReferences, type JudgeReference } from "./grade.js";
+import { buildJudgePrompt, parseStructuredJudgeReply, resolveJudgeReferences, savedText, type JudgeReference } from "./grade.js";
 import { PERSONA_KEY, RUBRIC_PREFIX, personaDigest, rubricDigest } from "./sources.js";
 
 export type ReportedCriterionDimension = CriterionDimension | "unclassified";
@@ -85,21 +85,21 @@ export function observedJudgment(runDir: string, results: ResultsFile, spec: Spe
       !["PASS", "FAIL"].includes(judgment.verdict) || !judgment.judge?.provider || !judgment.judge?.model) throw new Error("judgment is suspect, incomplete or unsupported");
   const input = judgment.input;
   if (!/^[a-f0-9]{64}$/.test(input.sha256) || input.artifact !== `judge-input.${input.sha256}.txt`) throw new Error("judge input has no valid content binding");
-  const inputBytes = read(runDir, input.artifact);
-  if (digest(inputBytes) !== input.sha256) throw new Error("bound judge input was changed");
-  const saved = JSON.parse(text(inputBytes));
+  const inputText = savedText(text(read(runDir, input.artifact)));
+  if (digest(inputText) !== input.sha256) throw new Error("bound judge input was changed");
+  const saved = JSON.parse(inputText);
   if (saved.schema !== 1 || !saved.judge || !sameModelProfile(saved.judge, judgment.judge) ||
       !Array.isArray(saved.prompts) || saved.prompts.length !== (judgment.judgeRetries === 1 ? 2 : 1) || saved.prompts.some((p: unknown) => typeof p !== "string")) throw new Error("judge input identity is inconsistent");
   const transcripts = findTranscriptFiles(runDir, scenario.id, results.mode).filter(file => (repIndexOf(file) ?? 0) === repetition);
   if (transcripts.length !== 1) throw new Error("subject transcript identity is missing or ambiguous");
   const transcriptBytes = read(runDir, transcripts[0]);
-  const transcript = text(transcriptBytes);
+  const transcript = savedText(text(transcriptBytes));
   const expected = buildJudgePrompt({ skill: spec.skill, persona: spec.judge_persona, scenario, transcript,
     execution: saved.execution ?? undefined, references });
   if (saved.prompts[0] !== expected) throw new Error("bound judge prompt does not match this rubric and transcript");
   const responseArtifact = basename(judgeRawPath(runDir, scenario.id, results.mode, repIndexOf(transcripts[0]) ?? undefined));
   const responseBytes = read(runDir, responseArtifact);
-  const raw = text(responseBytes);
+  const raw = savedText(text(responseBytes));
   let final = raw;
   if (judgment.judgeRetries === 1) {
     const marker = "\n\n=== JUDGE REPLY 2 ===\n";

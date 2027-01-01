@@ -7363,6 +7363,9 @@ function loadExecutionFacts(path, identity, expectedSha256) {
 // packages/core/dist/grade.js
 var STAGED_DIFF_HEADING = "=== STAGED DIFF ===";
 var TEST_OUTPUT_FOR_JUDGE = 1e5;
+function savedText(text3) {
+  return /(?:^|[^\r])\n/.test(text3) ? text3 : text3.replaceAll("\r\n", "\n");
+}
 function transcriptForJudge(transcript) {
   const left = [];
   const from = transcript.lastIndexOf("\n=== SEEDED GATES ===\n"), to = transcript.lastIndexOf(`
@@ -7382,7 +7385,8 @@ ${end}`;
   return { text: transcript.slice(0, from) + checks.join("\n") + transcript.slice(to), left };
 }
 var FAILED_CHECK_RE = /^ {2}(?:staged diff|vitest run|post_test|diff_contains|diff_excludes)(?: "(?:[^"\\]|\\.)*")?: (ERROR|FAIL|MISSING|PRESENT)\b/;
-function failedCheck(transcript) {
+function failedCheck(saved) {
+  const transcript = saved.replaceAll("\r\n", "\n");
   const diffAt = transcript.lastIndexOf(`
 ${STAGED_DIFF_HEADING}
 `), to = diffAt < 0 ? transcript.length : diffAt;
@@ -8143,7 +8147,7 @@ async function judgeOneRep(opts) {
   const artifact2 = `judge-input.${inputHash}.txt`;
   const inputPath = join17(runDir, artifact2);
   if (existsSync13(inputPath)) {
-    if (readFileSync14(inputPath, "utf8") !== inputBytes)
+    if (savedText(readFileSync14(inputPath, "utf8")) !== inputBytes)
       throw new Error("judge input artifact has conflicting bytes");
   } else
     writeFileSync4(inputPath, inputBytes, { encoding: "utf8", flag: "wx", mode: 384 });
@@ -8203,7 +8207,7 @@ async function regradeScenario(opts) {
     }
     const file = files.find((file2) => (repIndexOf(file2) ?? 0) === repetition);
     const rep = repIndexOf(file) ?? void 0;
-    const transcript = readFileSync14(join17(opts.runDir, file), "utf8");
+    const transcript = savedText(readFileSync14(join17(opts.runDir, file), "utf8"));
     const execution = savedExecution(opts, mode, rep, transcript);
     outcomes.push(await judgeOneRep({
       runDir: opts.runDir,
@@ -8310,7 +8314,7 @@ async function regradeRun(opts) {
         prior,
         ...prev?.model.includes(":") ? { subject: prev.subject_profile ?? parseModelRef(prev.model) } : {},
         piVersion: prev?.harness_cli_version
-      }, mode, rep, readFileSync14(join17(runDir, file), "utf8"));
+      }, mode, rep, savedText(readFileSync14(join17(runDir, file), "utf8")));
     }
   }
   const references = Object.fromEntries(targets.map((id) => [id, resolveJudgeReferences(specById.get(id), specDir)]));
@@ -10273,17 +10277,17 @@ function observedJudgment(runDir, results, spec, scenario, references, repetitio
   const input = judgment.input;
   if (!/^[a-f0-9]{64}$/.test(input.sha256) || input.artifact !== `judge-input.${input.sha256}.txt`)
     throw new Error("judge input has no valid content binding");
-  const inputBytes = read(runDir, input.artifact);
-  if (digest(inputBytes) !== input.sha256)
+  const inputText = savedText(text2(read(runDir, input.artifact)));
+  if (digest(inputText) !== input.sha256)
     throw new Error("bound judge input was changed");
-  const saved = JSON.parse(text2(inputBytes));
+  const saved = JSON.parse(inputText);
   if (saved.schema !== 1 || !saved.judge || !sameModelProfile(saved.judge, judgment.judge) || !Array.isArray(saved.prompts) || saved.prompts.length !== (judgment.judgeRetries === 1 ? 2 : 1) || saved.prompts.some((p) => typeof p !== "string"))
     throw new Error("judge input identity is inconsistent");
   const transcripts = findTranscriptFiles(runDir, scenario.id, results.mode).filter((file) => (repIndexOf(file) ?? 0) === repetition);
   if (transcripts.length !== 1)
     throw new Error("subject transcript identity is missing or ambiguous");
   const transcriptBytes = read(runDir, transcripts[0]);
-  const transcript = text2(transcriptBytes);
+  const transcript = savedText(text2(transcriptBytes));
   const expected = buildJudgePrompt({
     skill: spec.skill,
     persona: spec.judge_persona,
@@ -10296,7 +10300,7 @@ function observedJudgment(runDir, results, spec, scenario, references, repetitio
     throw new Error("bound judge prompt does not match this rubric and transcript");
   const responseArtifact = basename7(judgeRawPath(runDir, scenario.id, results.mode, repIndexOf(transcripts[0]) ?? void 0));
   const responseBytes = read(runDir, responseArtifact);
-  const raw = text2(responseBytes);
+  const raw = savedText(text2(responseBytes));
   let final = raw;
   if (judgment.judgeRetries === 1) {
     const marker = "\n\n=== JUDGE REPLY 2 ===\n";

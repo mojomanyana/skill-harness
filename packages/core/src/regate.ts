@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import type { Spec, Scenario } from "./spec.js";
 import type { HarnessAdapter, ModelRef } from "./adapters/types.js";
 import { parseModelRef, sameModelProfile } from "./adapters/types.js";
-import { parseVerdict, detectMisfire, resolveJudgeReferences } from "./grade.js";
+import { parseVerdict, detectMisfire, resolveJudgeReferences, savedText } from "./grade.js";
 import { evaluateNeedleGates, evaluateOutputGates, hasNeedleGates, hasOutputGates } from "./seeded.js";
 import { evaluateTraceGates } from "./trace-gates.js";
 import { mergeTraces, deserializeTrace } from "./execution-trace.js";
@@ -76,7 +76,7 @@ function lastLineIndexBefore(text: string, pattern: RegExp, before = text.length
  * depends on the reader accepting that distinction.
  */
 function rewriteTranscript(path: string, gateLines: string[]): void {
-  const original = readFileSync(path, "utf8");
+  const original = savedText(readFileSync(path, "utf8"));
   // The harness-owned diff header is last; the harness-owned trailer is the last
   // exact trailer line before it. Prefixes and marker text inside the diff do not
   // become structural boundaries.
@@ -232,10 +232,10 @@ export async function regateRun(opts: RegateOptions): Promise<RegateResult> {
     let gateFailedHere = false;
     let gateErroredHere = false;
     for (const { rep, diffFile } of repKeys) {
-      const diff = diffFile ? readFileSync(join(opts.runDir, diffFile), "utf8") : "";
+      const diff = diffFile ? savedText(readFileSync(join(opts.runDir, diffFile), "utf8")) : "";
       const needleGate = diffFile ? evaluateNeedleGates(scenario, diff) : { lines: [] as string[], failure: null as string | null };
       const tPath = transcriptPath(opts.runDir, scenario.id, mode, rep);
-      const before = existsSync(tPath) ? readFileSync(tPath, "utf8") : "";
+      const before = existsSync(tPath) ? savedText(readFileSync(tPath, "utf8")) : "";
       const outputGate = evaluateOutputGates(scenario, before);
       const retainedPanel = rec.rep_judgments?.find(panel => panel.repetition === (rep ?? 0));
       const recordedTraceHashes = [retainedPanel?.judgments[0]?.input?.trace_sha256, retainedPanel?.objective?.trace_sha256,
