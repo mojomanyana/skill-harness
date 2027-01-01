@@ -20,6 +20,6 @@ No child receipt adapter is added until a concrete assertion has a qualified pro
 
 Use the existing saved-evidence operations: stimulus changes need `run`, rubric changes `grade`, policy changes `rescore`, gates changes `regate`. The latter can spend judge tokens on a fail-to-pass transition. Original evidence and human overrides remain intact.
 
-Current Pi 1.6.1 scripted transport checks run via `scripts/pi-qualification/capture.mjs` in CI. They exercise
+Current Pi 1.9.0 scripted transport checks run via `scripts/pi-qualification/capture.mjs` in CI. They exercise
 native red/green/force delivery, explicit extension/tool filtering, JSON Schema coercion, terminal errors,
 length limits, multi-turn resume, and observed process settlement against a loopback scripted provider.

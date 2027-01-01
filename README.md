@@ -32,7 +32,7 @@ on provider or execution failure, and preserve exact concatenated visible text
 is `truncated`.
 
 The [validation index](docs/VALIDATION-INDEX.md) separates public reproducible
-checks and acceptance scope. The current-Pi CI lane exercises Pi 1.6.1 with
+checks and acceptance scope. The current-Pi CI lane exercises Pi 1.9.0 with
 scripted local answers via `scripts/pi-qualification/capture.mjs` (red/green/force
 delivery, explicit extension and tool selection, JSON Schema coercion, successful
 and failed calls, terminal errors and length limits, multi-turn resume, and the
