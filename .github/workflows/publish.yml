@@ -40,6 +40,11 @@ jobs:
         with:
           node-version: "20.20.2"
           registry-url: "https://registry.npmjs.org"
+      # Stops here unless the whole tag is the version of every package that is published below.
+      - id: label
+        run: |
+          label=$(node scripts/release-tag.mjs "$GITHUB_REF_NAME" packages/core/package.json packages/adapters/package.json packages/cli/package.json packages/skill-harness/package.json)
+          echo "label=$label" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run build
       - run: npm run build:ext
@@ -62,5 +67,5 @@ jobs:
             "skill-harness-adapters-${VER}.tgz" \
             "skill-harness-cli-${VER}.tgz" \
             "skill-harness-${VER}.tgz"; do
-            npm publish "/tmp/release-tarballs/${tgz}" --provenance --access public --tag "${{ contains(github.ref_name, '-v4.') && 'principal-v4' || 'latest' }}"
+            npm publish "/tmp/release-tarballs/${tgz}" --provenance --access public --tag "${{ steps.label.outputs.label }}"
           done
