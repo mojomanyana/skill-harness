@@ -64,6 +64,24 @@ it("flags omitted supporting text, accepts renamed exact copies, and does not tr
   expect(gaps()).toEqual([]);
 }));
 
+it("compares long sources too", () => withSpec(dir => {
+  const path = join(dir, "tests/specification.yaml");
+  const raw = JSON.parse(readFileSync(path, "utf8"));
+  mkdirSync(join(dir, "tests/fixture"));
+  writeFileSync(join(dir, "tests/fixture/release.txt"), "Current capacity is 42.\n".repeat(20_000));
+  raw.scenarios[0].env = { tools: ["read"], workspace: "fixture:fixture" };
+  raw.scenarios[0].judge_evidence = "response";
+  const gaps = () => {
+    writeFileSync(path, JSON.stringify(raw));
+    const findings = lintSkill(dir);
+    expect(findings.filter(failsGate)).toEqual([]);
+    return findings.filter(f => f.message.startsWith("JUDGE_REFERENCE_GAP"));
+  };
+  expect(gaps()).toHaveLength(1);
+  raw.scenarios[0].judge_references = ["fixture/release.txt"];
+  expect(gaps()).toEqual([]);
+}));
+
 it("reference inventory warnings do not claim semantic completeness or fail code-evidence scenarios", () => withSpec(dir => {
   const spec = loadSpec(join(dir, "tests/specification.yaml"));
   spec.scenarios[0].judgeEvidence = "response";

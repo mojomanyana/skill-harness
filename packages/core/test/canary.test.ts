@@ -193,6 +193,18 @@ describe("runDeliveryCanary", () => {
     expect(canaryFailure("golden", result, "1.1.0")).not.toContain("naked");
   });
 
+  test("the whole reply is shown, and of a very long one it says how much is missing", async () => {
+    const { skillDir } = skillTree();
+    const { adapter } = scripted([]);
+    const probe = async (reply: string) => {
+      adapter.run = async () => `<<< ASSISTANT:\n${reply}`;
+      return (await runDeliveryCanary({ adapter, model: { provider: "f", model: "m" }, skillDir, skillName: "golden", cwd: tmpdir() })).detail;
+    };
+    expect(await probe(`${"I looked in the folder. ".repeat(100)}Permission denied.`)).toMatch(/Permission denied\.$/);
+    expect(await probe("x".repeat(20_500))).toMatch(/x \(500 more characters of the reply left out\)$/);
+    expect(await probe(`x${"🙂".repeat(10_000)}`)).toMatch(/🙂 \(2 more characters of the reply left out\)$/u);
+  });
+
   test("one structured invocation records instructed exact-file loading separately from selection", async () => {
     const { skillDir } = skillTree();
     const { adapter, reqs } = structuredProbe(skillDir);

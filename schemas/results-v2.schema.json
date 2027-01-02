@@ -242,7 +242,8 @@
             "artifact": { "type": "string", "pattern": "^judge-input\\.[a-f0-9]{64}\\.txt$" },
             "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
             "execution": { "enum": ["verified", "unknown"] },
-            "trace_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+            "trace_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "not_shown": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "What this judge was not shown, one sentence each. Absent when it saw everything that was recorded." }
           }
         },
         "ordinal": {

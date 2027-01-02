@@ -52,17 +52,17 @@ describe("author-supplied judge reference text", () => {
   test("accepts bounded literal text, preserves bytes, and rejects invalid UTF-8 lengths", () => {
     expect(parse().scenarios[0].judgeContext).toBeUndefined();
     expect(parse("  " + reference + "\n").scenarios[0].judgeContext).toBe("  " + reference + "\n");
-    expect(parse("x".repeat(65_536)).scenarios[0].judgeContext?.length).toBe(65_536);
-    for (const bad of [null, 7, {}, "", " \n\t", "x".repeat(65_537), "é".repeat(32_769)]) {
-      expect(() => parse(bad)).toThrow(/judge_context.*65536 UTF-8 bytes/);
-    }
+    expect(parse("x".repeat(700_000)).scenarios[0].judgeContext?.length).toBe(700_000);
+    for (const bad of [null, 7, {}, "", " \n\t"]) expect(() => parse(bad)).toThrow(/judge_context.*non-empty string/);
+    expect(() => parse("é".repeat(2_097_153))).toThrow(/judge_context.*4194306 UTF-8 bytes.*at most 4194304/);
   });
 
   test("the published schema accepts the field and rejects empty or non-string values", () => {
     const schema = JSON.parse(readFileSync(new URL("../../../schemas/specification-v1.schema.json", import.meta.url), "utf8"));
     const validate = new Ajv2020({ strict: true }).compile(schema);
     expect(validate(document(reference))).toBe(true);
-    for (const bad of [null, 7, {}, "", " \n\t", "x".repeat(65_537)]) expect(validate(document(bad))).toBe(false);
+    expect(validate(document("x".repeat(700_000)))).toBe(true);
+    for (const bad of [null, 7, {}, "", " \n\t"]) expect(validate(document(bad))).toBe(false);
   });
 
   test("changes only rubric identity, preserving the original hash and prompt when absent", () => {

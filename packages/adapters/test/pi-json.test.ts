@@ -160,9 +160,9 @@ describe("runPiJson", () => {
   });
 
   it("bounds retained stderr so a chatty failure cannot grow without limit", async () => {
-    scripts.push({ stdout: TERMINAL, stderr: "x".repeat(50_000) });
-    const r = await run();
-    expect(r.stderr.length).toBeLessThanOrEqual(8000 + 1024);
+    scripts.push({ stdout: TERMINAL, stderr: "x".repeat(5_000_000) }, { stdout: TERMINAL, stderr: "x".repeat(50_000) });
+    expect((await run()).stderr.length).toBeLessThanOrEqual(128 * 1024 + 100);
+    expect((await run()).stderr.length).toBe(50_000);
   });
 
   it("rejects an unterminated oversized JSON line before parsing or accepting its earlier final", async () => {

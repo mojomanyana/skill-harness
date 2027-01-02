@@ -4,7 +4,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import type { CriterionDimension, Scenario, Spec } from "./spec.js";
 import { readResults, findTranscriptFiles, judgeRawPath, repIndexOf, type Judgment, type ResultsFile, type ScenarioResult } from "./results.js";
-import { buildJudgePrompt, parseStructuredJudgeReply, resolveJudgeReferences, type JudgeReference } from "./grade.js";
+import { buildJudgePrompt, parseStructuredJudgeReply, resolveJudgeReferences, savedText, type JudgeReference } from "./grade.js";
 import { PERSONA_KEY, RUBRIC_PREFIX, personaDigest, rubricDigest } from "./sources.js";
 
 export type ReportedCriterionDimension = CriterionDimension | "unclassified";
@@ -64,15 +64,21 @@ const dimensions: ReportedCriterionDimension[] = ["task-correctness", "method-co
 const digest = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 const groups = (): DimensionGroups => Object.fromEntries(dimensions.map(d => [d, { pass: 0, fail: 0, unavailable: 0 }])) as DimensionGroups;
 
+/** A judge input holds the whole prompt, up to twice, with references of up to 4 MiB. */
+const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 /** Reporting reads only selected, bounded files; an escaping link is missing evidence. */
 function artifact(runDir: string, name: string): Buffer {
   if (name !== basename(name) || name === "." || name === "..") throw new Error("artifact path is outside the run");
   const file = resolve(runDir, name);
   const rel = relative(realpathSync(runDir), realpathSync(file));
   if (isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep)) throw new Error("artifact link is outside the run");
-  if (!statSync(file).isFile() || statSync(file).size > 8 * 1024 * 1024) throw new Error("artifact is not a bounded regular file");
+  const info = statSync(file);
+  if (!info.isFile()) throw new Error("artifact is not a regular file");
+  if (info.size > MAX_ARTIFACT_BYTES) throw new Error(`artifact has ${info.size} bytes, more than ${MAX_ARTIFACT_BYTES}`);
   return readFileSync(file);
 }
+/** `savedText` for bytes; latin1 keeps every one of them. */
+const asWritten = (bytes: Buffer) => Buffer.from(savedText(bytes.toString("latin1")), "latin1");
 const text = (bytes: Buffer) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 
 export function observedJudgment(runDir: string, results: ResultsFile, spec: Spec, scenario: Scenario, references: JudgeReference[], repetition: number, judgment: Judgment,
@@ -81,7 +87,7 @@ export function observedJudgment(runDir: string, results: ResultsFile, spec: Spe
       !["PASS", "FAIL"].includes(judgment.verdict) || !judgment.judge?.provider || !judgment.judge?.model) throw new Error("judgment is suspect, incomplete or unsupported");
   const input = judgment.input;
   if (!/^[a-f0-9]{64}$/.test(input.sha256) || input.artifact !== `judge-input.${input.sha256}.txt`) throw new Error("judge input has no valid content binding");
-  const inputBytes = read(runDir, input.artifact);
+  const inputBytes = asWritten(read(runDir, input.artifact));
   if (digest(inputBytes) !== input.sha256) throw new Error("bound judge input was changed");
   const saved = JSON.parse(text(inputBytes));
   if (saved.schema !== 1 || !saved.judge || !sameModelProfile(saved.judge, judgment.judge) ||
@@ -89,13 +95,13 @@ export function observedJudgment(runDir: string, results: ResultsFile, spec: Spe
   const transcripts = findTranscriptFiles(runDir, scenario.id, results.mode).filter(file => (repIndexOf(file) ?? 0) === repetition);
   if (transcripts.length !== 1) throw new Error("subject transcript identity is missing or ambiguous");
   const transcriptBytes = read(runDir, transcripts[0]);
-  const transcript = text(transcriptBytes);
+  const transcript = text(asWritten(transcriptBytes));
   const expected = buildJudgePrompt({ skill: spec.skill, persona: spec.judge_persona, scenario, transcript,
     execution: saved.execution ?? undefined, references });
   if (saved.prompts[0] !== expected) throw new Error("bound judge prompt does not match this rubric and transcript");
   const responseArtifact = basename(judgeRawPath(runDir, scenario.id, results.mode, repIndexOf(transcripts[0]) ?? undefined));
   const responseBytes = read(runDir, responseArtifact);
-  const raw = text(responseBytes);
+  const raw = text(asWritten(responseBytes));
   let final = raw;
   if (judgment.judgeRetries === 1) {
     const marker = "\n\n=== JUDGE REPLY 2 ===\n";

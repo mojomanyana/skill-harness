@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { HarnessAdapter, ModelRef, RunReq } from "./adapters/types.js";
 import type { ExecutionTraceV1 } from "./capture-trace-types.js";
+import { firstChars } from "./util/text.js";
 
 /** Frontmatter-stripped body of a SKILL.md. */
 function skillBody(text: string): string {
@@ -98,6 +99,8 @@ export interface CanaryOptions {
   expectedPiVersion?: string | null;
 }
 
+const MAX_REPLY_CHARS = 20_000;
+
 /**
  * One optional subject invocation, with read-only tools, before a green wave.
  * A successful structured probe observes an instructed read and returned content;
@@ -160,7 +163,7 @@ export async function runDeliveryCanary(opts: CanaryOptions): Promise<CanaryResu
         : "The final assistant response matched a heading; this adapter did not provide read evidence. Loading and autonomous selection remain unverified.")
       : observations.returnedAnchor
         ? "The heading matched, but no successful read of the selected skill was observed. A guess or preloaded context cannot establish instructed loading."
-        : `No matching heading was returned. This does not establish that the skill is unavailable. Reply: ${reply?.slice(0, 400) || "(unavailable)"}`,
+        : `No matching heading was returned. This does not establish that the skill is unavailable. Reply: ${!reply ? "(unavailable)" : reply.length <= MAX_REPLY_CHARS ? reply : `${firstChars(reply, MAX_REPLY_CHARS)} (${reply.length - firstChars(reply, MAX_REPLY_CHARS).length} more characters of the reply left out)`}`,
   };
 }
 

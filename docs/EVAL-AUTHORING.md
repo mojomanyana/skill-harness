@@ -465,8 +465,8 @@ saved answers are rejudged.
 
 ## Resource observations and stopping
 
-Selected fixture trees are checked before copying: at most 4,096 entries, depth
-32, 64 MiB per regular file and 256 MiB total. Hashing streams bounded blocks.
+Selected fixture trees are checked before copying: at most 100,000 entries, depth
+64, 512 MiB per regular file and 2 GiB total. Hashing streams bounded blocks.
 An unreadable or oversized post-run snapshot is unavailable evidence, not an empty
 workspace. These limits constrain harness preparation and capture; they are not
 disk quotas on a model's tools or a sandbox.
@@ -483,10 +483,14 @@ remain null, never zero.
 
 CLI cancellation and Pi tool cancellation stop new work and settle active children.
 Linux cleanup targets the process group owned by the harness; it is not containment
-of processes that deliberately escape that group. Other platforms report their
-descendant-cleanup limitations. The Pi extension shares one evaluation slot between
+of processes that deliberately escape that group. On Windows a program that is stopped
+ends together with the programs it started, but nothing is cleaned up after a normal
+end. Platforms other than Linux report their descendant-cleanup limitations. The Pi extension shares one evaluation slot between
 its tool, run command and judge command; this does not serialize separate CLI processes.
-Over-limit output is an infrastructure interruption, never truncated successful evidence.
+Over-limit output of Pi is an infrastructure interruption, never truncated successful evidence.
+Tests that hang or print without end, and a change above 64 MiB, make only their own case an
+ERROR; its answer stays saved. Of the tests' output 4 MiB of each end are kept, and the judge
+gets 100,000 characters of each end. The result says when something was left out.
 
 Optional CLI flags `--max-memory-mb N` and `--max-write-mb N` stop a process group
 after an observed Linux RSS or write-counter threshold. They default to unset and

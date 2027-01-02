@@ -1,4 +1,7 @@
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, test, expect } from "vitest";
 import { buildJudgePrompt, parseVerdict, parseStructuredJudgeReply, judgeResemblesSubject, gradeTranscript, judgeInWorkspace, detectMisfire } from "../src/grade.js";
 import type { Scenario } from "../src/spec.js";
@@ -258,6 +261,19 @@ describe("gradeTranscript structured retries", () => {
   });
 
   test("counts a provider error on the retry and retains both replies", async () => {
+    const long = `[judge error: pi exited 1] ${"at a line of the stack ".repeat(20)}429: the reason at the end`;
+    expect((await gradeTranscript(fakeJudge(long), judgeRef, "prompt", "/tmp", 2)).reason).toBe(`judge unparseable: ${long}`);
+    const huge = await gradeTranscript(fakeJudge(`[judge error: ${"x".repeat(9000)} 429]`), judgeRef, "prompt", "/tmp", 2);
+    expect(huge.reason).toMatch(/^judge unparseable: \[judge error: x+ … \(5019 characters left out; the whole answer is in the saved judge reply\) … x+ 429\]$/);
+    // The reason goes into results.yaml, which users commit.
+    const keys = await gradeTranscript(fakeJudge(`[judge error: pi exited 1] at ${pathToFileURL(join(homedir(), "x.js"))} POST https://h/x?key=AIza${"F".repeat(35)}\n{ x-api-key: 'abc123', authorization: 'Bearer ${"b".repeat(20)}' }`), judgeRef, "prompt", "/tmp", 2);
+    expect(keys.reason).toMatch(/pi exited 1\] at file:\/\/.*~\/x\.js POST https:\/\/h\/x\?key=\[redacted\]/);
+    expect(keys.reason).not.toMatch(/AIza|abc123|bbbb/);
+    expect(keys.raw).toContain("abc123"); // the saved judge reply, which Git ignores, has all of it
+    const emoji = await gradeTranscript(fakeJudge(`[judge error: ${"x".repeat(1_985)}${"🙂".repeat(3_000)}429]`), judgeRef, "prompt", "/tmp", 2);
+    expect(emoji.reason).toMatch(/^judge unparseable: \[judge error: x+ … \(\d+ characters left out/);
+    expect(emoji.reason).toMatch(/… 🙂+429\]$/u);
+    expect(emoji.reason).not.toMatch(/\p{Cs}/u);
     const r = await gradeTranscript(fakeJudge("not json", "[judge error: provider unavailable]"), judgeRef, "prompt", "/tmp", 2);
     expect(r).toMatchObject({ verdict: "ERROR", judgeFormat: "json", judgeRetries: 1, suspect: false });
     expect(r.rawReplies).toEqual(["not json", "[judge error: provider unavailable]"]);

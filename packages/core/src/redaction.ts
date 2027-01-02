@@ -1,7 +1,13 @@
 import type { SanitizedArgs } from "./capture-trace-types.js";
+import { firstChars } from "./util/text.js";
 
-/** Values longer than this are truncated rather than persisted whole. */
-export const MAX_VALUE_CHARS = 2000;
+/**
+ * A gate can only find what the trace holds, so a whole task and a whole written
+ * file must fit. These bounds only keep a runaway value from filling the disk.
+ */
+export const MAX_VALUE_CHARS = 1_000_000;
+const MAX_ENTRIES = 10_000;
+const MAX_DEPTH = 100;
 
 const REDACTED = "[redacted]";
 const SECRET_KEY = /^(.*[-_])?(password|passwd|secret|token|api[-_]?key|apikey|auth|authorization|credential|private[-_]?key|access[-_]?key|session[-_]?key)([-_].*)?$/i;
@@ -34,7 +40,8 @@ export function redactText(input: string, homeDir?: string): string {
 
 export function truncate(input: string, max = MAX_VALUE_CHARS): string {
   if (input.length <= max) return input;
-  return `${input.slice(0, max)}… [truncated ${input.length - max} chars]`;
+  const start = firstChars(input, max);
+  return `${start}… [truncated ${input.length - start.length} chars]`;
 }
 
 export function redactArgs(args: unknown, homeDir?: string, depth = 0): SanitizedArgs {
@@ -53,8 +60,11 @@ export function redactArgs(args: unknown, homeDir?: string, depth = 0): Sanitize
 function redactValue(value: unknown, homeDir: string | undefined, depth: number): unknown {
   if (typeof value === "string") return truncate(redactText(value, homeDir));
   if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
-  if (depth >= 3) return "[nested]";
-  if (Array.isArray(value)) return value.slice(0, 20).map((v) => redactValue(v, homeDir, depth + 1));
+  if (depth >= MAX_DEPTH) return "[nested]";
+  if (Array.isArray(value)) {
+    const entries = value.slice(0, MAX_ENTRIES).map((v) => redactValue(v, homeDir, depth + 1));
+    return value.length > MAX_ENTRIES ? [...entries, `… [truncated ${value.length - MAX_ENTRIES} entries]`] : entries;
+  }
   if (typeof value === "object") return redactArgs(value, homeDir, depth + 1);
   return String(value);
 }

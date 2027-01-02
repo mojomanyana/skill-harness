@@ -202,17 +202,18 @@ describe("parseTrace — robustness", () => {
     expect(args.api_key).toBe("[redacted]");
   });
 
-  it("drops oversized details — a big blob is a result body in disguise", () => {
+  it("says how large the details were that it dropped — a big blob is a result body in disguise", () => {
     const start = JSON.stringify({ type: "tool_execution_start", toolCallId: "x", toolName: "t", args: {} });
     const end = JSON.stringify({
       type: "tool_execution_end",
       toolCallId: "x",
       toolName: "t",
       isError: false,
-      result: { content: [], details: { blob: "z".repeat(5000) } },
+      result: { content: [], details: { blob: "z".repeat(50_000) } },
     });
     const { trace } = parseTrace(lines(`${start}\n${end}`), META);
     expect(trace.tool_calls[0].result.details).toBeUndefined();
+    expect(trace.tool_calls[0].result.details_dropped_bytes).toBe(50_011);
   });
 });
 

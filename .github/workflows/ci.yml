@@ -5,7 +5,7 @@ on:
   pull_request:
 jobs:
   pi-current-transport:
-    name: Pi 1.6.1 scripted transport
+    name: Pi 1.9.0 scripted transport
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -17,32 +17,32 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - name: Install the exact Pi runtime in isolation
-        run: npm install --prefix "$RUNNER_TEMP/pi161" --no-save --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.6.1
+        run: npm install --prefix "$RUNNER_TEMP/pi190" --no-save --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.9.0
       - name: Exercise native Pi and the Harness adapter with scripted local answers
         shell: bash
         run: |
           set -o pipefail
-          node scripts/pi-qualification/capture.mjs 1.6.1 "$RUNNER_TEMP/pi161" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pi161-native" native 2>&1 | tee "$RUNNER_TEMP/pi161-native.log"
-          node scripts/pi-qualification/capture.mjs 1.6.1 "$RUNNER_TEMP/pi161" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pi161-adapter" adapter 2>&1 | tee "$RUNNER_TEMP/pi161-adapter.log"
+          node scripts/pi-qualification/capture.mjs 1.9.0 "$RUNNER_TEMP/pi190" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pi190-native" native 2>&1 | tee "$RUNNER_TEMP/pi190-native.log"
+          node scripts/pi-qualification/capture.mjs 1.9.0 "$RUNNER_TEMP/pi190" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pi190-adapter" adapter 2>&1 | tee "$RUNNER_TEMP/pi190-adapter.log"
       - name: Retain qualification summaries and failure logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pi-1.6.1-transport
+          name: pi-1.9.0-transport
           retention-days: 14
           if-no-files-found: ignore
           path: |
-            ${{ runner.temp }}/pi161-native.log
-            ${{ runner.temp }}/pi161-adapter.log
-            ${{ runner.temp }}/pi161-native/qualification.json
-            ${{ runner.temp }}/pi161-native/processes.json
-            ${{ runner.temp }}/pi161-native/network.json
-            ${{ runner.temp }}/pi161-native/*.log
-            ${{ runner.temp }}/pi161-native/*.stderr.txt
-            ${{ runner.temp }}/pi161-adapter/qualification.json
-            ${{ runner.temp }}/pi161-adapter/processes.json
-            ${{ runner.temp }}/pi161-adapter/network.json
-            ${{ runner.temp }}/pi161-adapter/*.log
+            ${{ runner.temp }}/pi190-native.log
+            ${{ runner.temp }}/pi190-adapter.log
+            ${{ runner.temp }}/pi190-native/qualification.json
+            ${{ runner.temp }}/pi190-native/processes.json
+            ${{ runner.temp }}/pi190-native/network.json
+            ${{ runner.temp }}/pi190-native/*.log
+            ${{ runner.temp }}/pi190-native/*.stderr.txt
+            ${{ runner.temp }}/pi190-adapter/qualification.json
+            ${{ runner.temp }}/pi190-adapter/processes.json
+            ${{ runner.temp }}/pi190-adapter/network.json
+            ${{ runner.temp }}/pi190-adapter/*.log
 
   pi-daddy-record-v1-contract:
     runs-on: ubuntu-latest

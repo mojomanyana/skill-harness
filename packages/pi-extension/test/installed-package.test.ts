@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
-import { posix } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const manifest = JSON.parse(readFileSync("packages/skill-harness/package.json", "utf8"));
@@ -39,6 +40,20 @@ describe("published meta-package Pi extension", () => {
     expect([...callbacks.keys()]).toEqual(["before_agent_start"]);
     expect(callbacks.get("before_agent_start")!({systemPrompt:"PRIVATE_SETTINGS <cwd>PRIVATE_PATH</cwd>"}))
       .toEqual({systemPrompt:"Fixed preamble\n\nFixed skill"});
+  });
+
+  it("reads a skill that is too long for a command line from the file that the option names, as Pi does", async () => {
+    const { default: install } = await import("../../skill-harness/pair-context.mjs");
+    const folder = mkdtempSync(join(tmpdir(), "sh-pair-context-")), file = join(folder, "append.md"), saved = process.argv;
+    const skill = `A long skill. ${"One more rule. ".repeat(10_000)}`;
+    let before: (() => {systemPrompt:string}) | undefined;
+    try {
+      writeFileSync(file, skill);
+      process.argv = ["node","pi","--system-prompt","Fixed preamble","--append-system-prompt",file,
+        "--no-session","--no-mcp","--no-extensions","--no-skills","--no-context-files","--no-tools"];
+      install({ on: (_name:string, fn:()=>{systemPrompt:string}) => { before = fn; } });
+    } finally { process.argv = saved; rmSync(folder, { recursive: true, force: true }); }
+    expect(before!()).toEqual({systemPrompt:"Fixed preamble\n\n" + skill});
   });
 
   it("declares a source-backed package entry for every local skill guide", () => {

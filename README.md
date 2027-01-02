@@ -32,7 +32,7 @@ on provider or execution failure, and preserve exact concatenated visible text
 is `truncated`.
 
 The [validation index](docs/VALIDATION-INDEX.md) separates public reproducible
-checks and acceptance scope. The current-Pi CI lane exercises Pi 1.6.1 with
+checks and acceptance scope. The current-Pi CI lane exercises Pi 1.9.0 with
 scripted local answers via `scripts/pi-qualification/capture.mjs` (red/green/force
 delivery, explicit extension and tool selection, JSON Schema coercion, successful
 and failed calls, terminal errors and length limits, multi-turn resume, and the
@@ -130,13 +130,15 @@ flip verdicts and edit the `SKILL.md` under test; pi measures it.
 `skill_improvement` start inactive, so a session that never touches skills carries
 none of their schemas or guidance (about 2,900 proxy tokens per model call). They are
 activated for the rest of the session, in the same run, when a prompt mentions
-skills, a Harness tool, `SKILL.md` or `specification.yaml`; when `/skill:skill-harness`
+skills, a Harness tool, `SKILL.md` or `specification.yaml`, also one sent while Pi
+is working; when `/skill:skill-harness`
 or `/skill-harness create|author` runs; when the model reads this package's
 `SKILL.md` (its on-demand load, so "I need a social media manager role" works
 too); when any `SKILL.md` or `specification.yaml` is edited or written; or when a
 shell command names `skill-harness`. Set `PI_HARNESS_EAGER_TOOLS=1` to activate
 them at every session start instead. An explicit `--tools` allowlist that names
-`skill_check_run` still declares it.
+one of them still declares it. Pi's `tool_search` does not find them, so a search
+for a sub-agent or a saved note does not bring them along.
 
 > **Note:** `skill-harness` is a *dev tool*, not a shipped skill — don't add it to a
 > skills repo's `pi.skills` manifest. It is the thing you invoke, not a thing under test.
@@ -209,7 +211,7 @@ freshness hashes. See [evaluation reporting](docs/EVAL-AUTHORING.md#report-what-
 ### Seeded gates (`assert`)
 
 All four seeded gates are optional. Each one that fails makes the scenario a FAIL without
-spending a judge call. They are independent in effect, with one cross-check at
+spending a judge call, also in a later `grade`. They are independent in effect, with one cross-check at
 parse time: a needle listed in both `diff_contains` and `diff_excludes` is
 rejected as an authoring error, since that gate could never pass.
 
@@ -614,11 +616,12 @@ raw transcripts, journal, and report. Commit the durable verdicts; regenerate th
 **`<id>.<mode>[.rep<k>].diff.txt`** is the `git diff --cached` a seeded scenario
 produced — the code the model actually wrote. The scenario workspace is destroyed
 after every rep, so without this artifact a seeded verdict cannot be audited after
-the fact. It is saved for every rep, whether the gates passed or failed, and a
+the fact. It is saved for every rep, whether the gates passed or failed (only a
+change above 64 MiB is not: that rep is an ERROR), and a
 (size-capped) copy is included in the transcript the judge grades, so a seeded
 checklist item about what the code *does* is graded from the code rather than from
 the model's description of it. Cap the judge's copy with
-`SKILL_HARNESS_DIFF_MAX_BYTES` (default 64000); the artifact on disk is never
+`SKILL_HARNESS_DIFF_MAX_BYTES` (default 400000); the artifact on disk is never
 truncated.
 
 New runs write `results.yaml` **schema 2**. Historical schema-1, schema-2 and schema-3 files remain readable at their own version and are never migrated merely by reading them. Legacy schema-3 `subject_invocations`, `skill_delivered`, criterion panels and `NOT-MEASURED` verdicts are validated and carried by artifact-only rewrites; new runs do not produce delivery observations or `NOT-MEASURED`. A retained `NOT-MEASURED` verdict continues to block SHIP. If a retained run names the removed direct `claude-code` judge, its next `grade`, `regate`, extension judge, or review-UI rejudge uses the current Pi default and records that judge on the rewritten result; an explicit `--judge claude-code:…` remains an error.
@@ -791,7 +794,7 @@ Adding another harness is the one extension point: implement `HarnessAdapter`
 Use `skill-harness harvest unresolved-review --out <dir>` to save a fictional test. Other exercises are `repeat-without-evidence`, `change-of-scope`, `takeover-resume` and `failed-verification`. Harvest accepts no conversation, file selector, command or prompt. It writes a test specification only. It never installs a skill or runs a model.
 
 - **Default fast judge via `~/.pi/agent/ecosystem.json`:** `defaultJudge()` resolves `models.fast` and `modelFallbacks.fast` from `~/.pi/agent/ecosystem.json` when no explicit `--judge` or env override is set, preferring a non-metered provider (such as `openai-codex` OAuth or local runtimes) unless metered judging is explicitly opted in.
-- **Parallel-by-default & cross-OS:** CLI defaults to `--parallel 4`, resolves Windows `pi.cmd` shims natively, qualifies Pi `1.6.0` (plus forward-compatible 1.x subject minors), and uses contextual deferred tool activation inside Pi.
+- **Parallel-by-default & cross-OS:** CLI defaults to `--parallel 4`, resolves Windows `pi.cmd` shims natively, qualifies Pi `1.6.1` and `1.9.0` (plus forward-compatible 1.x subject minors), and activates its Pi tools only when skills come up.
 
 ## Selected lessons and improvement proposals
 

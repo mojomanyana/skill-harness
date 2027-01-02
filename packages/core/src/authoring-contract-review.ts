@@ -61,7 +61,9 @@ export interface AuthoringContractReviewInspection {
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const encode = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
-const LIMIT = 2_097_152;
+/** One selected file. All selected files together, and one saved record, may have four times as much. */
+const LIMIT = 64 * 1024 * 1024;
+const tooLarge = (path: string, size: number, limit: number) => new Error(`Contract review: ${path} has ${size} bytes; this review reads at most ${limit}. Use a smaller fixture or select fewer files`);
 const ID = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 
 function assertAcceptedProposal(original: LoadedCalibration, accepted: LoadedCalibration, by: string): void {
@@ -83,7 +85,8 @@ function noLinks(path: string): void {
 function selectedText(path: string): string {
   noLinks(path);
   const info = lstatSync(path);
-  if (!info.isFile() || info.size > LIMIT) throw new Error(`Contract input must be a bounded regular file: ${path}`);
+  if (!info.isFile()) throw new Error(`Contract input must be a regular file: ${path}`);
+  if (info.size > LIMIT) throw tooLarge(path, info.size, LIMIT);
   const bytes = readFileSync(path);
   if (bytes.length > LIMIT) throw new Error("Contract input grew beyond its size limit");
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -97,8 +100,8 @@ function recordDir(root: string, name: string): string {
 }
 function saveRecord(root: string, name: string, prefix: string, record: unknown): string {
   const text = encode(record);
-  if (Buffer.byteLength(text) > 4 * LIMIT) throw new Error("Contract review record exceeds 8 MiB");
   const dir = recordDir(root, name), path = join(dir, `${prefix}-${hash(text)}.json`);
+  if (Buffer.byteLength(text) > 4 * LIMIT) throw tooLarge("the record of all selected files", Buffer.byteLength(text), 4 * LIMIT);
   noLinks(path);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   try { writeFileSync(path, text, { flag: "wx", mode: 0o600 }); }
@@ -110,7 +113,8 @@ function saveRecord(root: string, name: string, prefix: string, record: unknown)
 function readRecordText(path: string): string {
   noLinks(path);
   const info = lstatSync(path);
-  if (!info.isFile() || info.size > 4 * LIMIT) throw new Error("Invalid contract review record size");
+  if (!info.isFile()) throw new Error("Invalid contract review record");
+  if (info.size > 4 * LIMIT) throw tooLarge(path, info.size, 4 * LIMIT);
   const bytes = readFileSync(path);
   if (bytes.length > 4 * LIMIT) throw new Error("Contract record grew beyond its size limit");
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -127,7 +131,7 @@ function readRecord<T>(root: string, name: string, path: string, prefix: string)
 export function inspectAuthoringTaskContract(options: AuthoringTaskContractSelection): AuthoringTaskContract {
   const state = readAuthoring(options.root, options.name);
   const paths = (items: string[] = []) => {
-    if (!Array.isArray(items) || items.length > 16 || items.some(p => !nonempty(p))) throw new Error("Select at most 16 explicit contract files per kind");
+    if (!Array.isArray(items) || items.some(p => !nonempty(p))) throw new Error("Select explicit contract files");
     const selected = items.map(p => resolve(state.root, p));
     if (new Set(selected).size !== selected.length) throw new Error("Duplicate contract file selection");
     return selected;
@@ -138,7 +142,7 @@ export function inspectAuthoringTaskContract(options: AuthoringTaskContractSelec
   let total = 0;
   const bind = (path: string) => {
     const text = selectedText(path); total += Buffer.byteLength(text);
-    if (total > 4 * LIMIT) throw new Error("Selected contract inputs exceed 8 MiB");
+    if (total > 4 * LIMIT) throw tooLarge("the selection up to " + path, total, 4 * LIMIT);
     if (!bindings.some(b => b.path === path)) bindings.push({ path, sha256: hash(text) });
     return text;
   };
@@ -159,7 +163,7 @@ export function inspectAuthoringTaskContract(options: AuthoringTaskContractSelec
         for (const file of fixtureInventory(path)) {
           noLinks(file.path);
           total += file.size;
-          if (total > 4 * LIMIT) throw new Error("Selected contract inputs exceed 8 MiB");
+          if (total > 4 * LIMIT) throw tooLarge("the selection up to " + file.path, total, 4 * LIMIT);
           digest.update(file.relative).update("\0"); hashFixtureFile(digest, file); digest.update("\0");
         }
         bindings.push({ path, sha256: digest.digest("hex") });
@@ -229,12 +233,12 @@ export function describeAuthoringExecutionContext(task: AuthoringTaskContract) {
 }
 
 function validateObligations(task: AuthoringTaskContract, obligations: AuthoringContractObligation[]): void {
-  if (!Array.isArray(obligations) || !obligations.length || obligations.length > 1000) throw new Error("Record bounded task obligations before reviewing controls");
+  if (!Array.isArray(obligations) || !obligations.length) throw new Error("Record task obligations before reviewing controls");
   const ids = new Set<string>();
   for (const obligation of obligations) {
     if (!obligation || !ID.test(obligation.id) || ids.has(obligation.id) || !task.scenarioIds.includes(obligation.scenarioId)
       || !["task", "explicit-method", "derived"].includes(obligation.kind) || !nonempty(obligation.rationale)
-      || !Array.isArray(obligation.anchors) || !obligation.anchors.length || obligation.anchors.length > 32) throw new Error("Invalid or duplicate task obligation");
+      || !Array.isArray(obligation.anchors) || !obligation.anchors.length) throw new Error(`Invalid or duplicate task obligation: ${String(obligation?.id)}. An id has a letter first and at most 80 letters, digits, _ or -`);
     ids.add(obligation.id);
     const anchors = obligation.anchors.map(anchor => {
       const source = task.sources.find(s => s.id === anchor.sourceId);

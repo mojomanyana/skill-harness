@@ -2,6 +2,7 @@ import { EXECUTION_TRACE_VERSION } from "../src/capture-trace-types.js";
 import { describe, it, expect } from "vitest";
 import { evaluateTraceGates, parseTraceAssert, testPredicate, matchesGlob } from "../src/trace-gates.js";
 import type { ExecutionTraceV1, TraceToolCall } from "../src/capture-trace-types.js";
+import { redactArgs } from "../src/redaction.js";
 
 function call(name: string, args: Record<string, unknown>, extra: Partial<TraceToolCall> = {}): TraceToolCall {
   return {
@@ -47,6 +48,20 @@ it("distinguishes invocation from a completed tool-reported outcome without chan
   expect(evaluateTraceGates(success, trace([call("read", args, { completionIndex: -1 })])).status).toBe("ERROR");
   expect(evaluateTraceGates(success, trace([call("read", args, { isError: undefined as unknown as boolean })])).status).toBe("ERROR");
   expect(() => parseTraceAssert({ require_calls: [{ tool: "read", outcome: "probably" }] }, "A")).toThrow(/outcome/);
+});
+
+it("reads a long task and a long file to their end, as they stand in a saved trace", () => {
+  const task = `${"Read the notes first. ".repeat(2000)}Then run npm test.`;
+  const saved = trace([
+    call("subagent", redactArgs({ agent: "build", task })),
+    call("write", redactArgs({ path: "a.md", content: `${"line\n".repeat(20_000)}password policy` })),
+    ...Array.from({ length: 2 }, () => call("subagent", redactArgs({ tasks: Array.from({ length: 30 }, (_, i) => ({ agent: "scout", task: `Part ${i}` })) }))),
+  ]);
+  const gates = (assert: unknown) => evaluateTraceGates(parseTraceAssert(assert, "A"), saved).status;
+  expect(gates({ require_subagents: [{ tool: "subagent", agent: "build", task_contains: ["npm test"] }] })).toBe("PASS");
+  expect(gates({ require_subagents: [{ tool: "subagent", agent: "build", task_excludes: ["npm publish"] }] })).toBe("PASS");
+  expect(gates({ require_subagents: [{ tool: "subagent", agent: "scout", count: { min: 60, max: 60 } }] })).toBe("PASS");
+  expect(gates({ forbid_calls: [{ tool: "write", args: { content: { contains: "password" } } }] })).toBe("FAIL");
 });
 
 describe("testPredicate", () => {

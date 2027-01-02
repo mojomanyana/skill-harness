@@ -1,5 +1,5 @@
 import type { ExecutionTraceV1, ModelRef, RunMode, ProcessObservation } from "@skill-harness/core";
-import { BoundedCapture, ProcessOutputLimitError, runProcess, parseTrace, providerFailureFromJsonLine } from "@skill-harness/core";
+import { BoundedCapture, EndsCapture, ProcessOutputLimitError, runProcess, parseTrace, providerFailureFromJsonLine } from "@skill-harness/core";
 
 /**
  * Run `pi --mode json` and build an execution trace, **streaming**.
@@ -14,8 +14,16 @@ import { BoundedCapture, ProcessOutputLimitError, runProcess, parseTrace, provid
  * The lifecycle is shared with `exec()`, but capture is streaming. Quadratic events are
  * dropped as each line arrives, so the giant ones are never retained; the
  * remainder is bounded by both bytes and record count. Oversized lines or retained
- * evidence terminate the owned process and report an infrastructure error.
+ * evidence terminate the owned process and report an infrastructure error, which
+ * ends the whole evaluation. So these bounds are far above a long run with many
+ * pictures: only a program that never stops printing meets them.
  */
+const MAX_LINE_BYTES = 256 * 1024 * 1024;
+const MAX_RETAINED_BYTES = 256 * 1024 * 1024;
+/** About a hundred thousand tool calls in one turn. */
+const MAX_RECORDS = 1_000_000;
+/** What only passes by costs no memory, and the time limit ends it. */
+const MAX_STREAM_BYTES = 64 * 1024 * 1024 * 1024;
 
 /**
  * The two quadratic event types, matched at the head of the object where pi
@@ -24,8 +32,16 @@ import { BoundedCapture, ProcessOutputLimitError, runProcess, parseTrace, provid
  */
 export const SKIPPED_TYPE_RE = /^\s*\{\s*"type"\s*:\s*"(?:message_update|tool_execution_update)"/;
 
+/**
+ * Of these events a trace uses nothing but the kind. `turn_end` and `agent_end`
+ * repeat every message of the run, pictures included.
+ */
+const KIND_ONLY_RE = /^\s*\{\s*"type"\s*:\s*"(agent_start|turn_start|message_start|turn_end|agent_end)"/;
+
 export interface PiJsonRunOptions {
   args: string[];
+  /** Text for Pi's standard input: a message that is too long for an argument. */
+  stdin?: string;
   cwd: string;
   timeoutMs: number;
   piVersion: string | null;
@@ -64,15 +80,19 @@ export interface PiJsonRunResult {
   observation?: ProcessObservation;
 }
 
-/** How much stderr to retain — enough to diagnose, bounded so a loop cannot blow up. */
-const MAX_STDERR_CHARS = 8000;
+/** So much of the start and of the end of stderr is kept: enough to diagnose, bounded so a loop cannot blow up. */
+const STDERR_BYTES_EACH = 64 * 1024;
+
+function isJson(line: string): boolean {
+  try { JSON.parse(line); return true; } catch { return false; }
+}
 
 export async function runPiJson(opts: PiJsonRunOptions): Promise<PiJsonRunResult> {
   const kept: string[] = [];
-  const stderr = new BoundedCapture(MAX_STDERR_CHARS);
-  const maxLine = opts.maxLineBytes ?? 8 * 1024 * 1024;
-  const maxRetained = opts.maxRetainedBytes ?? 16 * 1024 * 1024;
-  const maxRecords = opts.maxRecords ?? 50_000;
+  const stderr = new EndsCapture(STDERR_BYTES_EACH, "error output");
+  const maxLine = opts.maxLineBytes ?? MAX_LINE_BYTES;
+  const maxRetained = opts.maxRetainedBytes ?? MAX_RETAINED_BYTES;
+  const maxRecords = opts.maxRecords ?? MAX_RECORDS;
   for (const limit of [maxLine, maxRetained, maxRecords])
     if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid Pi capture limit");
   let retainedBytes = 0;
@@ -80,7 +100,7 @@ export async function runPiJson(opts: PiJsonRunOptions): Promise<PiJsonRunResult
   const keep = (line: string) => {
     const size = Buffer.byteLength(line, "utf8");
     if (retainedBytes + size > maxRetained || kept.length >= maxRecords)
-      throw new ProcessOutputLimitError("Pi retained JSON evidence limit exceeded");
+      throw new ProcessOutputLimitError(`Pi retained JSON evidence limit exceeded: one turn gave more than ${maxRetained} bytes or ${maxRecords} events, so Pi was stopped. Split the scenario into smaller ones.`);
     kept.push(line); retainedBytes += size;
   };
   const acceptLine = (line: string) => {
@@ -109,7 +129,9 @@ export async function runPiJson(opts: PiJsonRunOptions): Promise<PiJsonRunResult
         keep('{"type":"message_update"}');
       return;
     }
-    keep(line);
+    const kind = KIND_ONLY_RE.exec(line)?.[1];
+    // The line is still read as a whole: a damaged one must stay visible as damaged.
+    keep(kind && isJson(line) ? `{"type":"${kind}"}` : line);
     if (providerFailure === null) providerFailure = providerFailureFromJsonLine(line);
   };
   // Frame bytes at LF, so split UTF-8 and legal Unicode separators stay intact.
@@ -118,14 +140,14 @@ export async function runPiJson(opts: PiJsonRunOptions): Promise<PiJsonRunResult
   const append = (chunk: Buffer) => {
     pending.push(chunk);
     if (pending.truncated)
-      throw new ProcessOutputLimitError("Pi JSON line byte limit exceeded");
+      throw new ProcessOutputLimitError(`Pi JSON line byte limit exceeded: one event has more than ${maxLine} bytes, so Pi was stopped. Let the scenario read smaller files.`);
   };
   const flush = () => {
     if (pending.bytes) acceptLine(pending.text());
     pending = new BoundedCapture(maxLine);
   };
-  const result = await runProcess("pi", opts.args, { cwd: opts.cwd, env: opts.env,
-    timeoutMs: opts.timeoutMs, signal: opts.signal, maxOutputBytes: opts.maxOutputBytes,
+  const result = await runProcess("pi", opts.args, { cwd: opts.cwd, env: opts.env, stdin: opts.stdin,
+    timeoutMs: opts.timeoutMs, signal: opts.signal, maxOutputBytes: opts.maxOutputBytes ?? MAX_STREAM_BYTES,
     onStdout(chunk) {
       let start = 0, end: number;
       while ((end = chunk.indexOf(10, start)) >= 0) {

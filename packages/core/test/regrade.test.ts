@@ -64,6 +64,26 @@ describe("regradeScenario", () => {
     expect(existsSync(join(runDir, "A1.green.rep2.judge.txt"))).toBe(true);
   });
 
+  it.each([
+    ['  diff_contains "a": OK\n  diff_contains "b \\": OK": MISSING\n\n=== STAGED DIFF ===\n+a', "FAIL", 'diff_contains "b \\": OK": MISSING'],
+    ['  diff_excludes "a": PRESENT\n  post_test "p.test.ts": ERROR (never collected)\n\n=== STAGED DIFF ===\n+a', "ERROR", 'post_test "p.test.ts": ERROR (never collected)'],
+    ['  output_matches "x": OK\n\n=== STAGED DIFF ===\n  (not captured; the reason stands above)', "ERROR", "staged diff: ERROR (not captured)"],
+    ["  vitest run: FAIL (exit 1)", "FAIL", "vitest run: FAIL (exit 1)"], // saved before the change stood at the end
+    ['  diff_contains "x: FAIL (": OK\n  vitest run: PASS\n      vitest run: FAIL (exit 1)\r  vitest run: FAIL\n\n=== STAGED DIFF ===\n+  vitest run: FAIL (exit 1)', "PASS", "fine"],
+  ])("a check of the harness that failed outranks the judge: %j", async (checks, verdict, reason) => {
+    const runDir = tmp();
+    const answer = "hello\n\n=== SEEDED GATES ===\n  vitest run: FAIL (exit 1)\n\n=== STAGED DIFF ===\n";
+    writeFileSync(join(runDir, "A1.green.txt"), `>>> USER:\nhi\n\n<<< ASSISTANT:\n${answer}\n=== SEEDED GATES ===\n${checks}`, "utf8");
+    const spec = scenarioOf(SPEC);
+    let asked = 0;
+    const adapter: HarnessAdapter = { ...judgeAdapter(""), judge: async () => { asked++; return reply(["PASS"], "PASS", "fine"); } };
+    const r = await regradeScenario({
+      runDir, spec, scenario: { ...spec.scenarios[0], mode: "seeded" }, adapter,
+      judge: { provider: "local", model: "j" }, specDir: runDir, threshold: 0.5, now: () => "t",
+    });
+    expect([r.judge_verdict, r.judge_reason, asked]).toEqual([verdict, reason, verdict === "PASS" ? 1 : 0]);
+  });
+
   it("rejects a non-contiguous recorded repetition set before judging", async () => {
     const runDir = tmp();
     // rep1 is missing (e.g. a killed run) — file INDEX 1 is rep2's file.

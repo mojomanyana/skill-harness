@@ -11,7 +11,7 @@ import {
   readSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { readAuthoring, writeAtomic } from "./authoring.js";
 import yaml from "js-yaml";
 import { parseSpec } from "./spec.js";
@@ -31,6 +31,15 @@ export interface ImprovementInput {
   reconsiderWhen: string;
   evidence: { reference: unknown; excerptSha256: string; bytes: number; contextKey?: string };
 }
+/** Names what was too large and what to do; it contains no text of the project, so it may be shown. */
+export class SizeLimitError extends Error {}
+/** A rule with its reasons and examples. More belongs into a file beside the skill. */
+const MAX_TEXT_BYTES = 100_000;
+/** The selected memory itself: only its digest and size are kept here. */
+const MAX_EVIDENCE_BYTES = 1_048_576;
+const MAX_REFERENCE_BYTES = 100_000;
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+const MAX_CASES = 300;
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const stable = (value: unknown): string =>
   JSON.stringify(value, (_key, item) =>
@@ -43,13 +52,13 @@ const stable = (value: unknown): string =>
       : item,
   );
 const bounded = (value: unknown, label: string): string => {
-  if (
-    typeof value !== "string" ||
-    !value.trim() ||
-    Buffer.byteLength(value) > 2000 ||
-    /[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(value)
-  )
+  if (typeof value !== "string" || !value.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(value))
     throw Error(`Invalid ${label}`);
+  const size = Buffer.byteLength(value);
+  if (size > MAX_TEXT_BYTES)
+    throw new SizeLimitError(
+      `The text of ${label} has ${size} bytes; at most ${MAX_TEXT_BYTES} are possible. Put long material into a file beside the skill and name that file here`,
+    );
   return value;
 };
 function noLinks(path: string) {
@@ -71,8 +80,11 @@ function boundedFile(path: string) {
   );
   try {
     const info = fstatSync(fd);
-    if (!info.isFile() || info.size > 1024 * 1024)
-      throw Error("Improvement target must be a bounded regular file");
+    if (!info.isFile()) throw Error("Improvement target must be a regular file");
+    if (info.size > MAX_FILE_BYTES)
+      throw new SizeLimitError(
+        `${basename(path)} has ${info.size} bytes; a file of a skill proposal may have at most ${MAX_FILE_BYTES}. Split it into smaller files`,
+      );
     const buffer = Buffer.alloc(Number(info.size) + 1);
     let size = 0;
     while (size < buffer.length) {
@@ -121,7 +133,7 @@ function validateReference(value: unknown): void {
       ref.inputIds !== undefined &&
       (!Array.isArray(ref.inputIds) ||
         ref.inputIds.length < 1 ||
-        ref.inputIds.length > 16 ||
+        ref.inputIds.length > 1_000 ||
         new Set(ref.inputIds).size !== ref.inputIds.length ||
         ref.inputIds.some(
           (id) => typeof id !== "string" || !/^(?:PRJ|TSK|DOC|RSC|DSN|ACT|EVD|PER)-[0-7][0-9A-HJKMNP-TV-Z]{25}(?![\s\S])/.test(id),
@@ -182,8 +194,8 @@ function validateStored(proposal: any, name: string, skillPath: string) {
     !/^[a-f0-9]{64}$/.test(proposal.evidence.excerptSha256) ||
     !Number.isSafeInteger(proposal.evidence.bytes) ||
     proposal.evidence.bytes < 1 ||
-    proposal.evidence.bytes > 24000 ||
-    Buffer.byteLength(stable(proposal.evidence.reference) ?? "") > 4096
+    proposal.evidence.bytes > MAX_EVIDENCE_BYTES ||
+    Buffer.byteLength(stable(proposal.evidence.reference) ?? "") > MAX_REFERENCE_BYTES
   )
     throw Error("Invalid improvement evidence");
   validateReference(proposal.evidence.reference);
@@ -199,13 +211,13 @@ export function recordImprovementProposal(root: string, name: string, input: Imp
     !/^[a-f0-9]{64}$/.test(input.evidence.excerptSha256) ||
     !Number.isSafeInteger(input.evidence.bytes) ||
     input.evidence.bytes < 1 ||
-    input.evidence.bytes > 24000
+    input.evidence.bytes > MAX_EVIDENCE_BYTES
   )
     throw Error("Improvement requires bounded exact evidence identity");
   validateReference(input.evidence.reference);
   checkKey(input.evidence);
   const reference = stable(input.evidence.reference);
-  if (!reference || Buffer.byteLength(reference) > 4096)
+  if (!reference || Buffer.byteLength(reference) > MAX_REFERENCE_BYTES)
     throw Error("Evidence reference exceeds bound");
   const body = {
     schema: 1,
@@ -303,9 +315,7 @@ function contents(t: Trial, source: Source) {
   const addition = ["", "", "## Reviewed guidance", p.change, "Applies when " + p.appliesWhen,
     "Exclude when " + p.doesNotApplyWhen, "Reconsider when " + p.reconsiderWhen, ""].join("\n");
   need(!/[\p{Cf}\p{Cs}\p{Zl}\p{Zp}\x7f-\x9f]/u.test(addition));
-  const after = original.toString() + addition;
-  need(Buffer.byteLength(after) <= 1024 * 1024);
-  return { paths, addition, after, before: sha(original), size: original.length };
+  return { paths, addition, after: original.toString() + addition, before: sha(original), size: original.length };
 }
 function locked<T>(t: Trial, run: () => T) {
   const lock = join(selected(t).dir, "apply.lock");
@@ -335,7 +345,9 @@ function trialInputs(t: Trial, source: Source) {
   const specPath = join(paths.base, "specification.yaml");
   const raw = boundedFile(specPath);
   const spec = parseSpec(raw.toString(), specPath);
-  need(spec.skill === t.name && spec.scenarios.length <= 32 && spec.scenarios.some(s => /^B/i.test(s.id)));
+  if (spec.scenarios.length > MAX_CASES)
+    throw new SizeLimitError(`The case file has ${spec.scenarios.length} cases; at most ${MAX_CASES} are possible, because every case starts up to four paid requests. Use a case file with fewer cases`);
+  need(spec.skill === t.name && spec.scenarios.some(s => /^B/i.test(s.id)));
   for (const s of spec.scenarios) {
     need(/^[a-zA-Z0-9_-]+$/.test(s.id) && s.mode === "inline" && s.workspace === "none" &&
       !s.extensions?.length && !s.fixture && !s.systemPromptFile && !s.judgeReferences?.length &&

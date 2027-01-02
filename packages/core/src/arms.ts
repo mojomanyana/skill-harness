@@ -212,7 +212,7 @@ export function seedArmDefinitions(
   }
   if (ambientEntries.length > 0) {
     throw new Error(
-      `arm \`${arm.name}\`: the ambient skill root ${ambient} is not empty (${ambientEntries.slice(0, 5).join(", ")}) — ` +
+      `arm \`${arm.name}\`: the ambient skill root ${ambient} is not empty (${ambientEntries.slice(0, 20).join(", ")}${ambientEntries.length > 20 ? ` and ${ambientEntries.length - 20} more` : ""}) — ` +
         `pi-daddy reads it as well as the workspace, so those definitions would be an uncontrolled variable in the measurement. ` +
         `Move them aside for the run.`,
     );

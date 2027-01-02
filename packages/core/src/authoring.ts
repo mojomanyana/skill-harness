@@ -66,6 +66,7 @@ const QUESTIONS: AuthoringQuestion[] = [
   { key: "delivery", prompt: "Create a portable Pi skill only, or also a separate pi-daddy subagent definition?", options: ["skill", "skill-and-agent"] },
   { key: "placement", prompt: "Keep evaluations with the skill, or in a separate evaluation repository?", options: ["same-repo", "separate-repo"] },
 ];
+const MAX_FILE_BYTES = 16 * 1024 * 1024;
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 
@@ -337,7 +338,7 @@ function draftIssues(state: AuthoringState, draft: AuthoringDraft): { issues: st
 export function stageAuthoringDraft(root: string, name: string, draft: AuthoringDraft): AuthoringPreview {
   const state = readAuthoring(root, name);
   if (nextQuestion(state)) throw new Error("Complete the authoring brief before staging a draft");
-  if (!Array.isArray(draft.files) || !draft.files.length || draft.files.length > 200) throw new Error("Draft needs between 1 and 200 selected files");
+  if (!Array.isArray(draft.files) || !draft.files.length) throw new Error("Draft needs at least one selected file");
   if (draft.labelStatus !== "proposed" && draft.labelStatus !== "reviewed") throw new Error("Expected-label status must be proposed or author reviewed");
   if (draft.files.some(f => f.area === "evals" && f.path === "authoring.json")) throw new Error("authoring.json is generated from the reviewed brief");
   const files = structuredClone(draft.files);
@@ -355,7 +356,9 @@ export function stageAuthoringDraft(root: string, name: string, draft: Authoring
   }, null, 2) + "\n" });
   const seen = new Set<string>();
   const changes = files.map(file => {
-    if (typeof file.content !== "string" || file.content.includes("\0") || Buffer.byteLength(file.content) > 1024 * 1024) throw new Error("Each authored file must be UTF-8 text of at most 1 MiB");
+    if (typeof file.content !== "string" || file.content.includes("\0")) throw new Error(`Each authored file must be UTF-8 text: ${file.path}`);
+    const size = Buffer.byteLength(file.content);
+    if (size > MAX_FILE_BYTES) throw new Error(`${file.path} has ${size} bytes; a file of a draft may have at most ${MAX_FILE_BYTES}. Split it into smaller files`);
     const path = destination(state, file);
     const key = path.toLowerCase();
     if (seen.has(key)) throw new Error(`Duplicate output destination: ${path}`);

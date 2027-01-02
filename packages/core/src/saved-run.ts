@@ -61,6 +61,9 @@ export function planSavedAnswers(runDir: string, spec: Spec, skillDir: string, s
   }) };
 }
 
+/** Large enough for hundreds of cases with twenty repetitions; every file is read whole. */
+const COPY_LIMITS = { depth: 64, entries: 100_000, fileBytes: 512 * 1024 * 1024, totalBytes: 4 * 1024 * 1024 * 1024 };
+
 /** Copy a selected run, with limits and byte identities, before revising its judgments. */
 export function forkSavedRun(source: string, destination: string): string {
   const root = realpathSync(source), out = join(realpathSync(dirname(resolve(destination))), basename(destination));
@@ -70,15 +73,16 @@ export function forkSavedRun(source: string, destination: string): string {
   let bytes = 0, entries = 0;
   const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
   const visit = (dir: string, prefix: string, depth: number) => {
-    if (depth > 16) throw new Error("Saved-run copy exceeds directory depth limit");
+    if (depth > COPY_LIMITS.depth) throw new Error(`Saved-run copy exceeds the directory depth limit of ${COPY_LIMITS.depth}`);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (++entries > 4096) throw new Error("Saved-run copy exceeds 4096 entries");
+      if (++entries > COPY_LIMITS.entries) throw new Error(`Saved-run copy exceeds ${COPY_LIMITS.entries} entries; select a smaller run`);
       const path = join(dir, entry.name), key = prefix + entry.name, stat = lstatSync(path);
       if (stat.isSymbolicLink()) throw new Error("Saved-run copy refuses symbolic links");
       if (stat.isDirectory()) visit(path, key + "/", depth + 1);
       else if (stat.isFile()) {
         bytes += stat.size;
-        if (stat.size > 64 * 1024 * 1024 || bytes > 256 * 1024 * 1024) throw new Error("Saved-run copy exceeds evidence byte limit; select a smaller run");
+        if (stat.size > COPY_LIMITS.fileBytes) throw new Error(`Saved-run copy: ${key} has ${stat.size} bytes, above the byte limit of ${COPY_LIMITS.fileBytes} for one file`);
+        if (bytes > COPY_LIMITS.totalBytes) throw new Error(`Saved-run copy exceeds the byte limit of ${COPY_LIMITS.totalBytes} for a whole run; select a smaller run`);
         files.push({ path: key, bytes: stat.size, sha256: sha(readFileSync(path)) });
       } else throw new Error("Saved-run copy requires regular files");
     }

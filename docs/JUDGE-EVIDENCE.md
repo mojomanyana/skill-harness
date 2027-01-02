@@ -12,14 +12,17 @@ a reported error does not establish full-file coverage, source contents, truth,
 successful side effects, or independent verification. Redaction is heuristic;
 review private artifacts before sharing them.
 
-The projection includes at most 32 calls. Missing turns, unsettled calls, capture
+The projection includes at most 1,000 calls, and of the output of each test run the
+judge gets 100,000 characters from each end. When calls were left out, or test
+output or a code change was shortened for the judge, the scorecard says so for that
+scenario, also when it passed. Missing turns, unsettled calls, capture
 errors, legacy settlement records or omitted calls make coverage partial or
 unknown. Neither case permits inference that unlisted activity did not occur.
 Mechanical gates retain authority over a judge's interpretation.
 
 When a checklist needs source contents, a scenario may supply `judge_context`: a
 non-empty string containing the exact reference text and its source label. It is
-limited to 65,536 UTF-8 bytes and appears only in the judge prompt, as a JSON string
+limited to 4 MiB of UTF-8 text and appears only in the judge prompt, as a JSON string
 before the transcript. It is evidence, not instructions, and does not establish
 that the subject read it. No paths are resolved and no files are loaded. Authors
 must check that the selected reference matches the fixture or source being tested;

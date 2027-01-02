@@ -85,6 +85,12 @@ export function summarizeRun(results: ResultsFile) {
   };
 }
 
+/** What the judge of this scenario was not shown, or "". Said for a PASS too: a verdict on a part is not a verdict on the whole. */
+export function judgedInPart(scenario: ResultsFile["scenarios"][number]): string {
+  const notShown = (scenario.rep_judgments ?? []).flatMap(panel => panel.judgments).flatMap(judgment => judgment.input?.not_shown ?? []);
+  return notShown.length ? `the judge saw only a part. ${[...new Set(notShown)].join(" ")}` : "";
+}
+
 export function runSummaryLines(results: ResultsFile): string[] {
   const summary = summarizeRun(results);
   const observed = (items: { provider: string | null; model: string | null }[]) => items.length ? items.map(item => `${item.provider ?? "unknown"}:${item.model ?? "unknown"}`).join(", ") : "unknown";
@@ -96,8 +102,9 @@ export function runSummaryLines(results: ResultsFile): string[] {
       ? `patch of qualified ${minor}.x` : "forward-compatible 1.x minor";
     qualificationLines.push(`Pi ${results.harness_cli_version}: ${relation} (qualified: ${patch.qualified_version})`);
   }
+  const partial = results.scenarios.flatMap(scenario => judgedInPart(scenario) ? [`${scenario.id}: ${judgedInPart(scenario)}`] : []);
   return [
-    ...qualificationLines,
+    ...qualificationLines, ...partial,
     `Subject requested: ${modelProfileLabel(summary.subject.requested)}; observed: ${observed(summary.subject.observedModels)}; effective thinking: unknown`,
     `Judge requested: ${modelProfileLabel(summary.judge.requested)}; observed: ${observed(summary.judge.observedModels)}; effective thinking: unknown`,
     `Effective outcomes: ${summary.outcomes.passed} PASS, ${summary.outcomes.recordedFailures} FAIL, ${summary.outcomes.executionOrEvidenceErrors} ERROR, ${summary.outcomes.ungraded} UNGRADED, ${summary.outcomes.notMeasured} NOT-MEASURED, ${summary.outcomes.ambiguous} JUDGE-AMBIGUOUS. Additional flags: ${summary.outcomes.suspect} suspect, ${summary.outcomes.overrides} overrides; ${summary.outcomes.recordedExecutionOrEvidenceErrors} recorded execution/evidence errors.`,

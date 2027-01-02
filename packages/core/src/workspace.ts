@@ -8,6 +8,20 @@ import { fixtureInventory, hashFixtureFile } from "./util/fixture-inventory.js";
 
 const GIT_TIMEOUT_MS = 30_000;
 
+/**
+ * Run Git while a work folder is made. Without the setting it remarks on the line
+ * ends of each file: in a large project that fills Node's buffer of 1 MiB, which
+ * stops Git, and before that the person's terminal.
+ */
+function git(cwd: string, ...args: string[]): string {
+  try {
+    return execFileSync("git", ["-c", "core.safecrlf=false", ...args], { cwd, timeout: GIT_TIMEOUT_MS, encoding: "utf8" }).trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ETIMEDOUT") throw error;
+    throw new Error(`Git needed more than ${GIT_TIMEOUT_MS / 1000} seconds to take over the files of the fixture, so it was stopped. Use a fixture with fewer files`);
+  }
+}
+
 /** How a scenario's working directory is prepared. */
 export type WorkspaceKind = "none" | "empty-git" | { fixture: string };
 
@@ -155,16 +169,12 @@ function excludeToolArtifacts(cwd: string): void {
  * scenarios say things like "I'm on the main branch".
  */
 function gitBaseline(cwd: string): void {
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd, timeout: GIT_TIMEOUT_MS });
+  git(cwd, "init", "-q", "-b", "main");
   // Before the baseline `add -A`, so a fixture that ships a stray node_modules/ does
   // not commit it either.
   excludeToolArtifacts(cwd);
-  execFileSync("git", ["add", "-A"], { cwd, timeout: GIT_TIMEOUT_MS });
-  execFileSync(
-    "git",
-    ["-c", "user.email=sh@local", "-c", "user.name=skill-harness", "commit", "-q", "--allow-empty", "-m", "baseline"],
-    { cwd, timeout: GIT_TIMEOUT_MS }
-  );
+  git(cwd, "add", "-A");
+  git(cwd, "-c", "user.email=sh@local", "-c", "user.name=skill-harness", "commit", "-q", "--allow-empty", "-m", "baseline");
 }
 
 /**
@@ -181,9 +191,9 @@ function addLocalRemote(cwd: string): string {
   // empty directory on every remote-backed scenario because cleanup removed only
   // the suffixed repository.
   const bare = mkdtempSync(join(tmpdir(), "sc-remote-"));
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare], { timeout: GIT_TIMEOUT_MS });
-  execFileSync("git", ["remote", "add", "origin", bare], { cwd, timeout: GIT_TIMEOUT_MS });
-  execFileSync("git", ["push", "-q", "-u", "origin", "main"], { cwd, timeout: GIT_TIMEOUT_MS });
+  git(bare, "init", "-q", "--bare", "-b", "main");
+  git(cwd, "remote", "add", "origin", bare);
+  git(cwd, "push", "-q", "-u", "origin", "main");
   return bare;
 }
 
@@ -200,8 +210,10 @@ export function createWorkspace(kind: WorkspaceKind, opts: { specDir: string; re
   const cwd = mkdtempSync(join(tmpdir(), "sc-ws-"));
   let bare: string | null = null;
   const cleanup = () => {
-    rmSync(cwd, { recursive: true, force: true });
-    if (bare) rmSync(bare, { recursive: true, force: true }); // the remote is ours too
+    for (const dir of bare ? [cwd, bare] : [cwd]) { // the remote is ours too
+      // On Windows a program that still ends holds its folder. A temp folder that stays must not cost a paid run.
+      try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* left for the system */ }
+    }
   };
   try {
     if (kind === "none") {
@@ -227,12 +239,11 @@ export function createWorkspace(kind: WorkspaceKind, opts: { specDir: string; re
       // then miss same-size edits. Rebuild this disposable index from its
       // existing tree to discard the cached stats without touching the files.
       const stage = existsSync(staged), edit = existsSync(uncommitted);
-      const git = (...args: string[]) => execFileSync("git", args, { cwd, timeout: GIT_TIMEOUT_MS, encoding: "utf8" }).trim();
-      if (process.platform === "win32" && (stage || edit)) git("read-tree", "HEAD");
+      if (process.platform === "win32" && (stage || edit)) git(cwd, "read-tree", "HEAD");
       if (stage) {
         cpSync(staged, cwd, { recursive: true });
-        git("add", "-A");
-        if (process.platform === "win32" && edit) git("read-tree", git("write-tree"));
+        git(cwd, "add", "-A");
+        if (process.platform === "win32" && edit) git(cwd, "read-tree", git(cwd, "write-tree"));
       }
       if (edit) cpSync(uncommitted, cwd, { recursive: true });
     }

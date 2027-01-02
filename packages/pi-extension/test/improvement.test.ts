@@ -90,6 +90,40 @@ it("resolves selected evidence through actual owner callback, retains references
   expect((await fx.invoke()).details.status).toBe("reused");
   expect(readFileSync(join(fx.root, "skills/role/SKILL.md"), "utf8")).toBe("Role source");
 });
+it("takes a long source, also when Bookie gives only 24,000 bytes at once", async () => {
+  const asked: number[] = [];
+  const fx = setup(), older = setup();
+  fx.setResolve((request) => {
+    asked.push(request.maxBytes);
+    const answer = receipt(request);
+    request.reply({ ...answer, result: { ...answer.result, excerpt: "x".repeat(1_000_001) } });
+  });
+  older.setResolve((request) => {
+    asked.push(request.maxBytes);
+    const answer = receipt(request);
+    request.reply(request.maxBytes > 24_000 ? { ...answer, ok: false, status: "incomplete", result: undefined } : answer);
+  });
+  fx.args.change = "Name the source of every number. ".repeat(1000);
+  expect((await fx.invoke()).details.proposal).toMatchObject({ change: fx.args.change, evidence: { bytes: 1_000_001 } });
+  expect((await older.invoke()).details.status).toBe("recorded");
+  expect(asked).toEqual([1_048_576, 1_048_576, 24_000]);
+  expect(JSON.stringify(fx.tool.parameters)).not.toMatch(/maxLength|maxItems/);
+});
+it("says when the selected source is too long to be taken, and what to do", async () => {
+  const fx = setup();
+  fx.setResolve((request) => {
+    const answer = receipt(request);
+    request.reply(request.maxBytes > 24_000 ? { ...answer, ok: false, status: "incomplete", result: undefined }
+      : { ...answer, result: { ...answer.result, excerpt: "x".repeat(24_000), complete: false, truncated: true } });
+  });
+  await expect(fx.invoke()).rejects.toThrow(/more than 24000 bytes.*Select single notes with inputIds, or a shorter report/);
+  expect(existsSync(join(fx.root, ".skill-harness/authoring/role/improvements"))).toBe(false);
+});
+it("says when Bookie did not answer in time: with many notes it may need longer, and then they are not unavailable", async () => {
+  const fx = setup();
+  fx.setResolve(() => {});
+  await expect(fx.invoke()).rejects.toThrow("Bookie did not answer within 1.5 seconds; no change made. If it is installed, try again or select fewer notes with inputIds");
+});
 it("missing evidence, mismatched owner, revocation and branch switches cannot create a proposal", async () => {
   for (const mode of ["unavailable", "wrong-owner", "revoked", "branch"]) {
     const fx = setup();
@@ -117,7 +151,7 @@ it("missing evidence, mismatched owner, revocation and branch switches cannot cr
 });
 
 import { cpSync, appendFileSync } from "node:fs";
-import { parseSpec, runSkillModel, skillTrialStatus, compareSkillTrial } from "@skill-harness/core";
+import { parseSpec, planSkillPair, runSkillModel, skillTrialStatus, compareSkillTrial } from "@skill-harness/core";
 
 function trace(model: {provider:string;model:string}, text:string, scenarioId="judge") {
   const message={role:"assistant",...model,content:[{type:"text",text}],stopReason:"stop",
@@ -179,7 +213,8 @@ async function prepared(baseline = [false, true], candidate = [true, true], cond
     });
     cpSync(run.runDir, join(base, label), { recursive: true });
   }
-  return { ...fx, command, base, skill, original, t, messages, compare: () => compareSkillTrial(t, details.proposal.evidence) };
+  return { ...fx, command, base, skill, original, t, messages, compare: () => compareSkillTrial(t, details.proposal.evidence),
+    plan: () => planSkillPair(t, details.proposal.evidence) };
 }
 
 it.each(["missing subject", "missing grade", "wrong answer", "substituted answer", "changed vote"] as const)("holds supplied runs with %s before offering adoption", async defect => {
@@ -265,6 +300,31 @@ it.each(["reject", "cancel", "edited", "changed case", "revoked", "untrusted", "
     expect(skillTrialStatus(f.t).state).toBe("rejected");
     expect(f.compare).toThrow();
   } else expect(existsSync(join(f.base, "decision.json"))).toBe(false);
+});
+
+it("takes as many cases as the reviewer wrote, and names the number when it refuses", async () => {
+  const f = await prepared();
+  const path = join(f.base, "specification.yaml");
+  const spec = JSON.parse(readFileSync(path, "utf8"));
+  const cases = (count: number) => writeFileSync(path, JSON.stringify({ ...spec,
+    scenarios: Array.from({ length: count }, (_, i) => ({ ...spec.scenarios[1], id: "B" + (i + 1) })) }));
+  cases(120);
+  expect(f.plan().spec.scenarios).toHaveLength(120);
+  cases(301);
+  expect(f.plan).toThrow("The case file has 301 cases; at most 300 are possible, because every case starts up to four paid requests. Use a case file with fewer cases");
+});
+
+it("starts a trial of every skill that a proposal could be written for, however long the skill is", async () => {
+  const fx = setup();
+  writeFileSync(join(fx.root, "skills/role/SKILL.md"), "---\nname: role\ndescription: Report evidence\n---\n" + "Use supplied facts.\n".repeat(60_000));
+  fx.setResolve(request => request.reply(receipt(request)));
+  const messages: string[] = [];
+  Object.assign(fx.ctx, { mode: "tui", hasUI: true, isProjectTrusted: () => true });
+  fx.ctx.ui.notify = text => { messages.push(text); };
+  fx.ctx.ui.confirm = async () => true;
+  const { details } = await fx.invoke();
+  await fx.trial("trial stage role " + details.id, fx.ctx);
+  expect(existsSync(join(details.path.slice(0, -5), "seal.json")), messages.join(" ")).toBe(true);
 });
 
 it("refuses a rollback over a later edit", async () => {

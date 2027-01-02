@@ -81,8 +81,8 @@ export function validPiPatchFlag(version: unknown, flag: unknown): flag is PiPat
 /** Events that carry no information a trace keeps, and are large. */
 const SKIPPED = new Set(["message_update", "tool_execution_update"]);
 
-/** `details` larger than this is dropped rather than persisted. */
-const MAX_DETAILS_CHARS = 2000;
+/** `details` larger than this is dropped rather than persisted; the trace then says how large it was. */
+const MAX_DETAILS_CHARS = 20_000;
 
 interface ContentBlock {
   type: string;
@@ -427,6 +427,7 @@ function resultMeta(result: unknown, homeDir?: string): TraceResultMeta {
     // a token, a connection string or a home path in `details` wrote it verbatim
     // into the trace artifact. `args` right beside it was redacted the whole time.
     if (encoded.length <= MAX_DETAILS_CHARS) meta.details = redactArgs(details, homeDir);
+    else meta.details_dropped_bytes = Buffer.byteLength(encoded, "utf8");
   }
   return meta;
 }

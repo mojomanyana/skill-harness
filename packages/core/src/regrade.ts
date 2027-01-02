@@ -1,12 +1,12 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import type { Spec, Scenario } from "./spec.js";
 import type { HarnessAdapter, ModelRef } from "./adapters/types.js";
 import { parseModelRef, sameModelProfile } from "./adapters/types.js";
-import { prepareJudgePrompt, resolveJudgeReferences, type JudgeReference, formatJudgeRawReplies, judgeInWorkspace } from "./grade.js";
+import { failedCheck, notShownToJudge, prepareJudgePrompt, resolveJudgeReferences, savedText, type JudgeReference, formatJudgeRawReplies, judgeInWorkspace } from "./grade.js";
 import {
-  findTranscriptFiles, judgeRawPath, repIndexOf, readResults, writeResults, effectiveThreshold, tracePath,
+  findTranscriptFiles, judgeRawPath, repIndexOf, readResults, writeResults, effectiveThreshold, tracePath, diffPath,
   scoreContextFor, rebuildScenarioResult, mergeScenarioMetrics, carryRepObjectives,
   type ScenarioResult, type ResultsFile, type RepJudgmentPanel, completeCriterionVotes,
 } from "./results.js";
@@ -133,6 +133,12 @@ export async function judgeOneRep(opts: {
     return { verdict: "ERROR", reason, suspect: false, objective: opts.objective,
       metrics: { wall_time_ms: Math.max(0, Math.round(performance.now() - startedAt)), judge_calls: 0, judge_rejudge_calls: 0 } };
   }
+  const failed = scenario.mode === "seeded" ? failedCheck(transcript) : null;
+  if (failed) {
+    appendJournal(runDir, { event: "judge-verdict", ts: now(), id: scenario.id, ...failed, suspect: false, ...repField });
+    return { ...failed, suspect: false, objective: opts.objective,
+      metrics: { wall_time_ms: Math.max(0, Math.round(performance.now() - startedAt)), judge_calls: 0, judge_rejudge_calls: 0 } };
+  }
   const prompt = prepareJudgePrompt({ skill: spec.skill, persona: spec.judge_persona, scenario, transcript, execution: opts.execution, references: opts.references }, specDir);
   const g = await judgeInWorkspace(adapter, judge, prompt, specDir, scenario.checklist.length);
   const inputBytes = JSON.stringify({ schema: 1, judge, execution: opts.execution ?? null, prompts: g.prompts }) + "\n";
@@ -140,11 +146,14 @@ export async function judgeOneRep(opts: {
   const artifact = `judge-input.${inputHash}.txt`;
   const inputPath = join(runDir, artifact);
   if (existsSync(inputPath)) {
-    if (readFileSync(inputPath, "utf8") !== inputBytes) throw new Error("judge input artifact has conflicting bytes");
+    if (savedText(readFileSync(inputPath, "utf8")) !== inputBytes) throw new Error("judge input artifact has conflicting bytes");
   } else writeFileSync(inputPath, inputBytes, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  const notShown = notShownToJudge(opts.execution, transcript, basename(diffPath(runDir, scenario.id, mode, rep)));
   const input = { artifact, sha256: inputHash, execution: opts.execution?.status === "verified" ? "verified" as const : "unknown" as const,
-    ...(opts.execution?.traceSha256 ? { trace_sha256: opts.execution.traceSha256 } : {}) };
-  writeFileSync(judgeRawPath(runDir, scenario.id, mode, rep), formatJudgeRawReplies(g.rawReplies), "utf8");
+    ...(opts.execution?.traceSha256 ? { trace_sha256: opts.execution.traceSha256 } : {}), ...(notShown.length ? { not_shown: notShown } : {}) };
+  const rawPath = judgeRawPath(runDir, scenario.id, mode, rep);
+  writeFileSync(rawPath, formatJudgeRawReplies(g.rawReplies), "utf8");
+  if (g.verdict === "ERROR") g.reason = g.reason.replace("the saved judge reply", basename(rawPath));
   const outcome = normalizeRepOutcome({
     verdict: g.verdict, reason: g.reason, suspect: g.suspect, objective: opts.objective,
     judgment: { ordinal: 1, judge: { ...judge }, ...(g.calls?.length ? { calls: g.calls } : {}), verdict: g.verdict, reason: g.reason, suspect: g.suspect, criteria: completeCriterionVotes(g.criteria, scenario.checklist.length), judgeFormat: g.judgeFormat, input, ...(g.judgeRetries ? { judgeRetries: g.judgeRetries } : {}) },
@@ -192,7 +201,7 @@ export async function regradeScenario(opts: RegradeOptions): Promise<ScenarioRes
     }
     const file = files.find(file => (repIndexOf(file) ?? 0) === repetition)!;
     const rep = repIndexOf(file) ?? undefined;
-    const transcript = readFileSync(join(opts.runDir, file), "utf8");
+    const transcript = savedText(readFileSync(join(opts.runDir, file), "utf8"));
     const execution = savedExecution(opts, mode, rep, transcript);
     outcomes.push(await judgeOneRep({
       runDir: opts.runDir, spec: opts.spec, scenario: opts.scenario, transcript,
@@ -341,7 +350,7 @@ export async function regradeRun(opts: RegradeRunOptions): Promise<ResultsFile> 
       if (opts.onlyUnparsed && !hasUnparsedVotes(prior.rep_judgments?.find(panel => panel.repetition === (rep ?? 0)))) continue;
       savedExecution({ runDir, scenario: specById.get(id)!, prior,
         ...(prev?.model.includes(":") ? { subject: prev.subject_profile ?? parseModelRef(prev.model) } : {}), piVersion: prev?.harness_cli_version,
-      }, mode, rep, readFileSync(join(runDir, file), "utf8"));
+      }, mode, rep, savedText(readFileSync(join(runDir, file), "utf8")));
     }
   }
 

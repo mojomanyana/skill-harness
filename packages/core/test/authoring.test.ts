@@ -72,6 +72,16 @@ it("previews and applies a portable skill plus same-repo evals, without installi
   expect(applyAuthoring(root, name, { digest: preview.draftDigest! }).status).toBe("already-applied");
 });
 
+it("takes a draft with many files, and names the one that is too large", () => {
+  const root = workspace();
+  begin(root);
+  const large = draft();
+  for (let i = 0; i < 400; i++) large.files.push({ area: "skill", path: `references/part${i}.md`, content: `Part ${i}` });
+  expect(stageAuthoringDraft(root, name, large)).toMatchObject({ issues: [], readyToApply: true });
+  large.files[9].content = "x".repeat(16 * 1024 * 1024 + 1);
+  expect(() => stageAuthoringDraft(root, name, large)).toThrow("references/part7.md has 16777217 bytes; a file of a draft may have at most 16777216. Split it into smaller files");
+});
+
 it("keeps separate evals discoverable and a pi-daddy wrapper outside the portable skill", () => {
   const root = workspace();
   begin(root, { placement: "separate-repo", evalRoot: "evaluation-repo", delivery: "skill-and-agent", agentCapabilities: ["context:files"] });

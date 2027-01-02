@@ -116,4 +116,4 @@ by version X needs version ≥ X to lint (see `PUBLISHING.md`).
 
 - `skill-harness harvest <session.jsonl> --out <dir> [--id <id>] [--prompt <text>] [--unique] [--json]` turns real Pi sessions (or an exact classified turn) into secret-redacted, `parseSpec`-validated `specification.yaml` regression scenarios (`packages/core/src/harvest.ts`).
 - `defaultJudge()` reads `models.fast` and `modelFallbacks.fast` from `~/.pi/agent/ecosystem.json` when `--judge` and env overrides are omitted, preferring non-metered providers unless metered judging is explicitly enabled (`packages/core/src/defaults.ts`).
-- Normal subject/judge execution is Pi-only (`--parallel 4` default, Pi >= 1.6.1 qualified, Windows `pi.cmd` shim support, contextual deferred Pi extension tools).
+- Normal subject/judge execution is Pi-only (`--parallel 4` default, Pi >= 1.6.1 qualified, Windows `pi.cmd` shim support). The Pi extension tools become active when skills come up; `tool_search` does not find them (`packages/pi-extension/src/activation.ts`).
